@@ -74,18 +74,10 @@ public class LimelightWrapper {
 
         hasValidTarget = true;
         currentID = fiducial.getFiducialId();
-        /*
-        x_m = fiducial.getCameraPoseTargetSpace().getPosition().x;
-        y_m = fiducial.getCameraPoseTargetSpace().getPosition().y;
-        z_m = fiducial.getCameraPoseTargetSpace().getPosition().z;
-*/
 
-        /*
         x_m = fiducial.getRobotPoseTargetSpace().getPosition().x;
         y_m = fiducial.getRobotPoseTargetSpace().getPosition().y;
         z_m =fiducial.getRobotPoseTargetSpace().getPosition().z; // forward distance
-
-        //flatDistance_m = Math.sqrt((x_m * x_m) + (z_m * z_m));
 
 
         double tagTiltRadians = Math.toRadians(30); //30 deg tilt fom horizontal
@@ -94,22 +86,6 @@ public class LimelightWrapper {
         double horizontalZ = (z_m * Math.cos(tagTiltRadians)) - (y_m * Math.sin(tagTiltRadians));
         //Now  flat distance
         flatDistance_m = Math.hypot(x_m, horizontalZ);
-
-         */
-        x_m = fiducial.getTargetPoseCameraSpace().getPosition().x;
-        y_m = fiducial.getTargetPoseCameraSpace().getPosition().y;
-        z_m = fiducial.getTargetPoseCameraSpace().getPosition().z; // forward distance
-
-        int cameraPitchDegrees = 45;
-        double pitchRadians = Math.toRadians(cameraPitchDegrees);
-
-        double horizontalZ = (z_m * Math.cos(pitchRadians)) - (y_m * Math.sin(pitchRadians));
-        flatDistance_m = Math.hypot(x_m, horizontalZ);
-
-        //then make algorithm to know which one is up and down. bassically it would get the ym value
-        //then compare to the known y value w/tolereance. So then u print out like two booleans
-        //remember to have something so like if one is true other is false so it doesnt print true
-        //true because of no update
 
 
         /*

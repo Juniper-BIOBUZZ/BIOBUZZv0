@@ -31,9 +31,9 @@ public class LimelightTestClass extends LinearOpMode {
                 telemetry.addData("Flat Line Distance", "%.2f meters", limelightWrapper.getFlatDistance());
 
                 //limelight pos
-                telemetry.addData("Robot X-relative to CAM.", "%.2f meters", limelightWrapper.getX());
-                telemetry.addData("Robot Z-relative to CAM.", "%.2f meters", limelightWrapper.getZ());
-                telemetry.addData("Robot Y-relative to CAM.", "%.2f meters", limelightWrapper.getY());
+                telemetry.addData("Robot X-relative to TGT.", "%.2f meters", limelightWrapper.getX());
+                telemetry.addData("Robot Z-relative to TGT.", "%.2f meters", limelightWrapper.getZ());
+                telemetry.addData("Robot Y-relative to TGT.", "%.2f meters", limelightWrapper.getY());
             } else {
                 telemetry.addData("Target Status", "No Target Detected");
             }
