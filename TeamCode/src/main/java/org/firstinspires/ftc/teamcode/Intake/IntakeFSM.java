@@ -67,30 +67,23 @@ public class IntakeFSM {
             boolean YPress,
             boolean D_Pad_Left_Press
     ) {
-        if (YPress
-                && (currentState == State.READY_TO_INTAKE
-                || currentState == State.STOPPED)) {
-
-            currentState = State.RAMPING_UP_TO_EJECT;
-
-        } else if (YPress && currentState == State.EJECTING) {
-
-            currentState = State.RAMPING_UP_TO_INTAKE;
+        if (YPress) {
+            if (currentState == State.EJECTING
+                    || currentState == State.RAMPING_UP_TO_EJECT) {
+                currentState = State.RAMPING_UP_TO_INTAKE;
+            } else {
+                currentState = State.RAMPING_UP_TO_EJECT;
+            }
         }
-
         if (D_Pad_Left_Press
                 && (currentState == State.READY_TO_INTAKE
                 || currentState == State.EJECTING)) {
-
             currentState = State.STOPPING;
-
         } else if (D_Pad_Left_Press
                 && currentState == State.STOPPED) {
-
             currentState = State.RAMPING_UP_TO_INTAKE;
         }
     }
-
     public void forceStop() {
         Roller.stop();
         currentState = State.STOPPING;

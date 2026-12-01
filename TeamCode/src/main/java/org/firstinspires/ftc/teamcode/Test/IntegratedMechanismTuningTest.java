@@ -52,6 +52,7 @@ public class IntegratedMechanismTuningTest extends LinearOpMode {
 
     public static double FLYWHEEL_TARGET_RPM = 0;
     public static double TRANSFER_TARGET_RPM = 0;
+    public static double TRANSFER_RPM_TOLERANCE = 100;
     public static double GATE_TARGET_POSITION = 0.43;
 
     public static double MAX_FLYWHEEL_RPM = 4000;
@@ -218,7 +219,13 @@ public class IntegratedMechanismTuningTest extends LinearOpMode {
                         ? Math.abs(MAX_TRANSFER_RPM)
                         : 0;
 
-                double transferTarget = transferOn
+                boolean flywheelReadyForTransfer =
+                        flywheelOn
+                                && flywheelTarget > 0
+                                && Double.isFinite(flywheelActual)
+                                && flywheelActual >= flywheelTarget - TRANSFER_RPM_TOLERANCE;
+
+                double transferTarget = transferOn && flywheelReadyForTransfer
                         ? safeClip(
                         TRANSFER_TARGET_RPM,
                         -transferLimit,
@@ -229,7 +236,7 @@ public class IntegratedMechanismTuningTest extends LinearOpMode {
 
                 transfer.readVelocity();
 
-                if (transferOn && transferTarget != 0) {
+                if (transferTarget != 0) {
                     transfer.setRPM(transferTarget);
                 } else {
                     hwMap.getTransferMotor().stopMotor();
@@ -339,6 +346,18 @@ public class IntegratedMechanismTuningTest extends LinearOpMode {
                         "%.0f / %.0f",
                         transferTarget,
                         transferActual
+                );
+
+                telemetry.addData("Transfer flywheel ready", flywheelReadyForTransfer);
+                telemetry.addData(
+                        "Transfer status",
+                        !transferOn
+                                ? "DISABLED"
+                                : !flywheelReadyForTransfer
+                                ? "PAUSED - FLYWHEEL BELOW TARGET"
+                                : transferTarget == 0
+                                ? "STOPPED - ZERO TARGET"
+                                : "RUNNING"
                 );
 
                 telemetry.addData(

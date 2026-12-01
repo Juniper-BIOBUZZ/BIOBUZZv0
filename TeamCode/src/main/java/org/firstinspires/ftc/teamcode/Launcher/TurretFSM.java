@@ -28,7 +28,7 @@ public class TurretFSM {
 
     public static double MAX_ANGLE = 0;
     public static double MIN_ANGLE = -265;
-    public static double TARGET_MARGIN = 4;
+    public static double TARGET_MARGIN = 3;
     public static double FAULT_MARGIN = 7;
     public static double SLOW_ZONE = 55;
     public static double MIN_SLOW_POWER = 0.1;

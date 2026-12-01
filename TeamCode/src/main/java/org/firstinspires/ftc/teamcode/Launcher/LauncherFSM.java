@@ -214,7 +214,7 @@ public class LauncherFSM {
     }
 
     public void shotStarted() {
-        if (isReady()) {
+        if (enabled && positionFSM.isTrackingValid()) {
             lowestRPMThisShot = flywheelFSM.getCurrentRPM();
             setState(State.FIRING);
         }
