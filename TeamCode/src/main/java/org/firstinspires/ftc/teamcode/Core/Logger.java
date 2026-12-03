@@ -19,18 +19,18 @@ public class Logger {
 
     public Logger(Telemetry telemetry) {
         this.telemetry = new MultipleTelemetry(telemetry, FtcDashboard.getInstance().getTelemetry());
-        this.telemetry.setDisplayFormat(Telemetry.DisplayFormat.HTML);
+        telemetry.setDisplayFormat(Telemetry.DisplayFormat.HTML);
         state = LogLevels.DEBUG;
     }
 
     public void log(String caption, Object data, LogLevels logLevel) {
         switch (state) {
             case DEBUG:
-                telemetry.addLine().addData(caption, data);
+                telemetry.addData(caption, data);
                 break;
             case PRODUCTION:
                 if (logLevel == LogLevels.PRODUCTION) {
-                    telemetry.addLine().addData(caption, data);
+                    telemetry.addData(caption, data);
                 }
                 break;
         }

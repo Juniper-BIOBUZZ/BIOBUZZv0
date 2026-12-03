@@ -199,11 +199,6 @@ public class TurretFSM {
         return target;
     }
 
-    public void setTurretManual(double turretManual){
-        turretManual = target;
-    }
-
-
     public void log() {
         logger.log("<font color='yellow'>----------TURRET----------</font>", "", Logger.LogLevels.PRODUCTION);
         logger.log("Turret state", state == State.FAULTED ? "<font color='red'>FAULTED - " + faultReason + "</font>" : state, Logger.LogLevels.PRODUCTION);
