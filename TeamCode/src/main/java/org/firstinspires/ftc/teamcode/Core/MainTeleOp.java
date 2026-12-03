@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.Core;
 
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
@@ -16,6 +17,8 @@ import org.firstinspires.ftc.teamcode.Transfer.TransferMotorFSM;
 public class MainTeleOp extends LinearOpMode {
 
     private static final double BELT_TARGET_RPM = 700;
+    public static double GATE_PULSE_UP_POSITION = 0.20;
+    public static double GATE_PULSE_MS = 350;
 
     @Override
     public void runOpMode() throws InterruptedException {
@@ -70,6 +73,9 @@ public class MainTeleOp extends LinearOpMode {
         boolean lastCreate = false;
         boolean lastOptions = false;
         boolean lastL2 = false;
+
+        ElapsedTime gatePulseTimer = new ElapsedTime();
+        double gatePulseEndMs = -1;
 
         while (opModeInInit()) {
             pinpoint.update();
@@ -172,6 +178,8 @@ public class MainTeleOp extends LinearOpMode {
 
                 if (r1 && !lastR1) {
                     launcher.shotStarted();
+                    gatePulseEndMs = gatePulseTimer.milliseconds()
+                            + Math.max(0, GATE_PULSE_MS);
                 }
 
                 intakeFSM.updateState(
@@ -181,7 +189,6 @@ public class MainTeleOp extends LinearOpMode {
 
                 double flywheelTargetRPM = launcher.flywheelFSM.getTargetRPM();
                 double flywheelCurrentRPM = launcher.flywheelFSM.getCurrentRPM();
-
                 boolean flywheelReadyForTransfer =
                         flywheelTargetRPM > 0
                                 && flywheelCurrentRPM >= flywheelTargetRPM - 100;
@@ -191,11 +198,18 @@ public class MainTeleOp extends LinearOpMode {
                                 ? BELT_TARGET_RPM
                                 : 0;
 
-                GateFSM.targetPosition = r2
+                transferFSM.updateState(false, false);
+                boolean gatePulseActive =
+                        gatePulseTimer.milliseconds() < gatePulseEndMs;
+
+                double gateCommand = r2
                         ? GateFSM.positionUp
+                        : gatePulseActive
+                        ? GATE_PULSE_UP_POSITION
                         : GateFSM.positionDown;
 
-                transferFSM.updateState(false, false);
+                GateFSM.targetPosition = gateCommand;
+                intakeTransferMap.getTransferServo().setPosition(gateCommand);
 
                 boolean poseValid = pinpoint.positionSet()
                         && "READY".equals(pinpoint.getStatus())
@@ -230,11 +244,13 @@ public class MainTeleOp extends LinearOpMode {
                         "",
                         Logger.LogLevels.PRODUCTION
                 );
+
                 logger.log(
                         "Intake controls",
                         "L1: stop/start; Circle: intake/eject",
                         Logger.LogLevels.PRODUCTION
                 );
+
                 logger.log(
                         "Combined stop",
                         "L2: stop intake + transfer",
@@ -242,6 +258,7 @@ public class MainTeleOp extends LinearOpMode {
                 );
 
                 String transferStatus;
+
                 if (!beltEnabled) {
                     transferStatus = "STOPPED BY DRIVER";
                 } else if (!flywheelReadyForTransfer) {
@@ -250,18 +267,30 @@ public class MainTeleOp extends LinearOpMode {
                     transferStatus = "RUNNING (" + BELT_TARGET_RPM + " RPM)";
                 }
 
-                logger.log("Transfer belt", transferStatus, Logger.LogLevels.PRODUCTION);
                 logger.log(
-                        "Gate (R2)",
-                        r2 ? "UP" : "DOWN",
+                        "Transfer belt",
+                        transferStatus,
                         Logger.LogLevels.PRODUCTION
                 );
-                logger.log("Pinpoint drive valid", poseValid, Logger.LogLevels.PRODUCTION);
+
+                logger.log(
+                        "Gate (R2)",
+                        r2 ? "HELD UP" : gatePulseActive ? "R1 PULSE" : "DOWN",
+                        Logger.LogLevels.PRODUCTION
+                );
+
+                logger.log(
+                        "Pinpoint drive valid",
+                        poseValid,
+                        Logger.LogLevels.PRODUCTION
+                );
+
                 logger.log(
                         "FC field heading",
                         String.format("%.1f", fieldHeading[0]),
                         Logger.LogLevels.DEBUG
                 );
+
                 logger.log(
                         "Pinpoint X / Y / heading",
                         String.format(
@@ -272,11 +301,24 @@ public class MainTeleOp extends LinearOpMode {
                         ),
                         Logger.LogLevels.DEBUG
                 );
-                logger.log("Flywheel enabled", launcher.isEnabled(), Logger.LogLevels.PRODUCTION);
+
+                logger.log(
+                        "Flywheel enabled",
+                        launcher.isEnabled(),
+                        Logger.LogLevels.PRODUCTION
+                );
 
                 if (manual) {
-                    logger.log("Manual RPM", manualRPM, Logger.LogLevels.PRODUCTION);
-                    logger.log("Manual hood", manualHood, Logger.LogLevels.PRODUCTION);
+                    logger.log(
+                            "Manual RPM",
+                            manualRPM,
+                            Logger.LogLevels.PRODUCTION
+                    );
+                    logger.log(
+                            "Manual hood",
+                            manualHood,
+                            Logger.LogLevels.PRODUCTION
+                    );
                 }
 
                 launcher.log();

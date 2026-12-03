@@ -54,6 +54,8 @@ public class IntegratedMechanismTuningTest extends LinearOpMode {
     public static double TRANSFER_TARGET_RPM = 0;
     public static double TRANSFER_RPM_TOLERANCE = 100;
     public static double GATE_TARGET_POSITION = 0.43;
+    public static double GATE_PULSE_UP_POSITION = 0.20;
+    public static double GATE_PULSE_MS = 150;
 
     public static double MAX_FLYWHEEL_RPM = 4000;
     public static double MAX_TRANSFER_RPM = 312;
@@ -138,6 +140,9 @@ public class IntegratedMechanismTuningTest extends LinearOpMode {
         ElapsedTime runtime = new ElapsedTime();
         runtime.reset();
 
+        boolean lastR1 = false;
+        double gatePulseEndMs = -1;
+
         try {
             while (opModeIsActive()) {
 
@@ -146,7 +151,19 @@ public class IntegratedMechanismTuningTest extends LinearOpMode {
                 boolean flywheelOn = ARM && ENABLE_FLYWHEEL;
                 boolean intakeOn = ARM && ENABLE_INTAKE;
                 boolean transferOn = ARM && ENABLE_TRANSFER;
-                boolean gateOn = (ARM && ENABLE_GATE) || gamepad1.right_trigger > 0.5;
+                // Dashboard ARM + ENABLE_GATE arm the controls; they do NOT hold the gate open.
+                boolean gateEnabled = ARM && ENABLE_GATE;
+                boolean r1 = gamepad1.right_bumper;
+                if (gateEnabled && r1 && !lastR1) {
+                    gatePulseEndMs = runtime.milliseconds() + Math.max(0, GATE_PULSE_MS);
+                }
+                lastR1 = r1;
+                if (!gateEnabled) {
+                    gatePulseEndMs = -1;
+                }
+                boolean gatePulseActive = gateEnabled && runtime.milliseconds() < gatePulseEndMs;
+                boolean gateHeldUp = gateEnabled && gamepad1.right_trigger > 0.5;
+                boolean gateOn = gateHeldUp || gatePulseActive;
 
                 if (turretOn) {
                     turret.setTargetAngle(
@@ -225,7 +242,12 @@ public class IntegratedMechanismTuningTest extends LinearOpMode {
                                 && Double.isFinite(flywheelActual)
                                 && flywheelActual >= flywheelTarget - TRANSFER_RPM_TOLERANCE;
 
-                double transferTarget = transferOn && flywheelReadyForTransfer
+                // Shooting overrides the flywheel RPM cutoff, but never ARM,
+                // ENABLE_TRANSFER, or the configured transfer target RPM.
+                boolean shootingCommand = gateHeldUp || gatePulseActive;
+                boolean transferAllowed = flywheelReadyForTransfer || shootingCommand;
+
+                double transferTarget = transferOn && transferAllowed
                         ? safeClip(
                         TRANSFER_TARGET_RPM,
                         -transferLimit,
@@ -242,8 +264,12 @@ public class IntegratedMechanismTuningTest extends LinearOpMode {
                     hwMap.getTransferMotor().stopMotor();
                 }
 
-                double gateCommand = gateOn
+                // R2: hold open at the regular up position when gate controls are enabled.
+                // R1: pulse to 0.20, then automatically return down.
+                double gateCommand = gateHeldUp
                         ? GateFSM.positionUp
+                        : gatePulseActive
+                        ? GATE_PULSE_UP_POSITION
                         : GateFSM.positionDown;
 
                 hwMap.getTransferServo().setPosition(gateCommand);
@@ -353,13 +379,18 @@ public class IntegratedMechanismTuningTest extends LinearOpMode {
                         "Transfer status",
                         !transferOn
                                 ? "DISABLED"
-                                : !flywheelReadyForTransfer
+                                : shootingCommand && !flywheelReadyForTransfer && transferTarget != 0
+                                ? "RUNNING - SHOOTING OVERRIDE"
+                                : !transferAllowed
                                 ? "PAUSED - FLYWHEEL BELOW TARGET"
                                 : transferTarget == 0
                                 ? "STOPPED - ZERO TARGET"
                                 : "RUNNING"
                 );
 
+                telemetry.addData("Gate controls enabled", gateEnabled);
+                telemetry.addData("Gate R1 pulse active", gatePulseActive);
+                telemetry.addData("Gate R1 pulse duration ms", GATE_PULSE_MS);
                 telemetry.addData(
                         "Gate enabled / commanded",
                         "%s / %.3f",
