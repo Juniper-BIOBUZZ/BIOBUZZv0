@@ -8,6 +8,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 import org.firstinspires.ftc.teamcode.Intake.IntakeFSM;
 import org.firstinspires.ftc.teamcode.Launcher.LauncherFSM;
+import org.firstinspires.ftc.teamcode.Launcher.TurretFSM;
 import org.firstinspires.ftc.teamcode.Transfer.GateFSM;
 import org.firstinspires.ftc.teamcode.Transfer.TransferFSM;
 import org.firstinspires.ftc.teamcode.Transfer.TransferMotorFSM;
@@ -31,6 +32,7 @@ public class MainTeleOp extends LinearOpMode {
         pinpoint.setPosition(start);
 
         LauncherFSM launcher = new LauncherFSM(hwMap, pinpoint, settings, logger);
+        TurretFSM turretFSM = new TurretFSM(hwMap, logger);
         launcher.setEnabled(true);
 
         TransferMotorFSM.targetVelocity = 0;
@@ -51,12 +53,14 @@ public class MainTeleOp extends LinearOpMode {
                 settings.alliance
         );
         drivetrain.setFieldCentric(true);
-
         boolean manual = false;
         boolean beltEnabled = true;
 
         double manualRPM = 1500;
         double manualHood = 0.5;
+        double manualTurret = 0;
+
+        // GAMEPAD 1
 
         boolean lastCross = false;
         boolean lastSquare = false;
@@ -70,6 +74,13 @@ public class MainTeleOp extends LinearOpMode {
         boolean lastCreate = false;
         boolean lastOptions = false;
         boolean lastL2 = false;
+
+        // GAMEPAD 2
+
+        boolean secondLastDpadUp = false;
+        boolean secondLastDpadRight = false;
+        boolean secondLastDpadLeft = false;
+        boolean secondLastDpadDown = false;
 
         while (opModeInInit()) {
             pinpoint.update();
@@ -113,6 +124,9 @@ public class MainTeleOp extends LinearOpMode {
 
         try {
             while (opModeIsActive()) {
+
+                // GAMEPAD 1
+
                 boolean cross = gamepad1.a;
                 boolean square = gamepad1.x;
                 boolean triangle = gamepad1.y;
@@ -129,6 +143,18 @@ public class MainTeleOp extends LinearOpMode {
 
                 boolean create = gamepad1.back;
                 boolean options = gamepad1.start;
+
+                // GAMEPAD 2
+
+                boolean secondCross = gamepad2.a;
+                boolean secondSquare = gamepad2.x;
+                boolean secondTriangle = gamepad2.y;
+                boolean secondCircle = gamepad2.b;
+
+                boolean secondDpadRight = gamepad2.dpad_right;
+                boolean secondDpadLeft = gamepad2.dpad_left;
+                boolean secondDpadUp = gamepad2.dpad_up;
+                boolean secondDpadDown = gamepad1.dpad_down;
 
                 logger.updateLoggingLevel(create && !lastCreate);
 
@@ -147,6 +173,24 @@ public class MainTeleOp extends LinearOpMode {
                 if (l2 && !lastL2) {
                     intakeFSM.forceStop();
                     beltEnabled = false;
+                }
+
+                if (secondDpadDown && !secondLastDpadDown && beltEnabled) {
+                    beltEnabled = false;
+                }  else {
+                    beltEnabled = true;
+                }
+
+                if (secondDpadUp && !secondLastDpadUp) {
+                    manualRPM = manualRPM + 25;
+                }
+
+                if (secondDpadLeft && !secondLastDpadLeft) {
+                    manualHood = manualHood + 0.1;
+                }
+
+                if (secondDpadRight && !secondLastDpadRight) {
+                    manualTurret = manualTurret + 0.01;
                 }
 
                 if (manual) {
@@ -168,6 +212,7 @@ public class MainTeleOp extends LinearOpMode {
                 }
 
                 launcher.setManual(manual, manualRPM, manualHood);
+                turretFSM.setTurretManual(manualTurret);
                 launcher.updateState();
 
                 if (r1 && !lastR1) {
@@ -178,7 +223,6 @@ public class MainTeleOp extends LinearOpMode {
                         circle && !lastCircle,
                         l1 && !lastL1
                 );
-
                 double flywheelTargetRPM = launcher.flywheelFSM.getTargetRPM();
                 double flywheelCurrentRPM = launcher.flywheelFSM.getCurrentRPM();
 
@@ -194,6 +238,7 @@ public class MainTeleOp extends LinearOpMode {
                 GateFSM.targetPosition = r2
                         ? GateFSM.positionUp
                         : GateFSM.positionDown;
+
 
                 transferFSM.updateState(false, false);
 
@@ -282,6 +327,8 @@ public class MainTeleOp extends LinearOpMode {
                 launcher.log();
                 logger.print();
 
+                // GAMEPAD 1
+
                 lastCross = cross;
                 lastSquare = square;
                 lastTriangle = triangle;
@@ -294,6 +341,14 @@ public class MainTeleOp extends LinearOpMode {
                 lastDpadUp = dpadUp;
                 lastCreate = create;
                 lastOptions = options;
+
+                // GAMEPAD 2
+
+                secondLastDpadUp = secondDpadUp;
+                secondLastDpadRight = secondDpadRight;
+                secondLastDpadLeft = secondDpadLeft;
+                secondLastDpadDown = secondDpadDown;
+
             }
         } finally {
             driveMap.getFrontLeftMotor().setPower(0);
