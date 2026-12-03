@@ -30,10 +30,12 @@ public class PositionFSM {
     public static double POSITION_SLACK = 3;
     public static double HEADING_SLACK = 12;
 
-    public static final double[] DISTANCES = {38.5, 46.0, 51.25, 55.0};
-    public static final double[] RPMS = {1550, 1600, 1660, 1750};
-    public static final double[] HOOD_POSITIONS = {0.35, 0.50, 0.54, 0.67};
-    public static final double[] PITCH_REDUCTION_FACTORS = {0.00170, 0.00095, 0.00090, 0.00130};
+
+    public static final double[] DISTANCES = {38.5, 42.5, 46.0, 51.25, 55.0, 58.5};
+    public static final double[] RPMS = {1550, 1600, 1600, 1660, 1750, 1675};
+    public static final double[] HOOD_POSITIONS = {0.35, 0.46, 0.48, 0.54, 0.67, 0.67};
+    public static final double[] PITCH_REDUCTION_FACTORS = {0.0017, 0.0018, 0.0011, 0.0009, 0.0013, 0.0010};
+
 
     private final Pinpoint pinpoint;
     private final Logger logger;
