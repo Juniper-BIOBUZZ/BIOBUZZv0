@@ -86,11 +86,11 @@ public class LauncherFSM {
 
         boolean turretFaulted = turretFSM.FAULTED();
 
+
         flywheelFSM.setTargetRPM(
-                !turretFaulted && trackingValid
-                        ? rpm
-                        : 0
+                trackingValid ? rpm : 0
         );
+
 
         flywheelFSM.updateState();
 
@@ -116,10 +116,7 @@ public class LauncherFSM {
         }
 
         pitchFSM.updateState();
-
-        boolean faulted =
-                turretFSM.FAULTED()
-                        || pitchFSM.FAULTED();
+        boolean faulted = pitchFSM.FAULTED();
 
         if (faulted) {
             flywheelFSM.setTargetRPM(0);
@@ -137,8 +134,10 @@ public class LauncherFSM {
             return;
         }
 
+
         boolean aimed =
-                turretFSM.ALIGNED()
+                !turretFSM.FAULTED()
+                        && turretFSM.ALIGNED()
                         && pitchFSM.ALIGNED()
                         && flywheelFSM.AT_SPEED()
                         && !positionFSM.OUT_OF_RANGE();

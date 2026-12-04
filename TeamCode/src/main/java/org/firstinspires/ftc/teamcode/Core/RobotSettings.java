@@ -1,8 +1,10 @@
+
 package org.firstinspires.ftc.teamcode.Core;
 
 import com.acmerobotics.dashboard.config.Config;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.qualcomm.robotcore.hardware.Gamepad;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
@@ -13,16 +15,9 @@ import java.io.File;
 import java.io.FileReader;
 import java.io.FileWriter;
 
-//odo offsets: (horizontal: 150.781mm, vertical: 43.563mm),
-//center of robot to center line: 187.176 + 220
-//center of robot to the wall: 260.35474
-//middle of frame to middle of cell: 323.85mm
-//pivot to middle of cell: 509.501mm
-
-// inches, 0,0 = field center, +X away from the audience, +Y toward red, heading 0 = facing the back wall
-
 @Config
 public class RobotSettings {
+
     public static double HIVE_Y = 12.75;
     public static double CELL_X = 12.6;
 
@@ -43,8 +38,17 @@ public class RobotSettings {
         }
 
         public Pose2D getCell(Cell cell) {
-            double x = cell == Cell.AUDIENCE_SIDE ? -CELL_X : CELL_X;
-            return new Pose2D(DistanceUnit.INCH, x, side * HIVE_Y, AngleUnit.DEGREES, 0);
+            double x = cell == Cell.AUDIENCE_SIDE
+                    ? -CELL_X
+                    : CELL_X;
+
+            return new Pose2D(
+                    DistanceUnit.INCH,
+                    x,
+                    side * HIVE_Y,
+                    AngleUnit.DEGREES,
+                    0
+            );
         }
 
         public Cell startUpCell() {
@@ -61,7 +65,9 @@ public class RobotSettings {
         FAR_SIDE;
 
         public Cell other() {
-            return this == AUDIENCE_SIDE ? FAR_SIDE : AUDIENCE_SIDE;
+            return this == AUDIENCE_SIDE
+                    ? FAR_SIDE
+                    : AUDIENCE_SIDE;
         }
     }
 
@@ -71,33 +77,82 @@ public class RobotSettings {
         LIMELIGHT_AND_PINPOINT
     }
 
+    public enum StartSide {
+        NEAR,
+        FAR
+    }
+
+    public static Alliance SELECTED_ALLIANCE = Alliance.RED;
+    public static StartSide START_SIDE = StartSide.NEAR;
+
     public enum StartPos {
-        RED_AUDIENCE_WALL(Alliance.RED),
-        BLUE_BACK_WALL(Alliance.BLUE);
+        RED_AUDIENCE_WALL(Alliance.RED, StartSide.NEAR),
+        RED_FAR_WALL(Alliance.RED, StartSide.FAR),
+        BLUE_BACK_WALL(Alliance.BLUE, StartSide.NEAR),
+        BLUE_FAR_WALL(Alliance.BLUE, StartSide.FAR);
 
         private final Alliance alliance;
+        private final StartSide startSide;
 
-        StartPos(Alliance alliance) {
+        StartPos(Alliance alliance, StartSide startSide) {
             this.alliance = alliance;
+            this.startSide = startSide;
         }
 
         public Alliance getAlliance() {
             return alliance;
         }
 
+        public StartSide getSide() {
+            return startSide;
+        }
+
         public Pose2D getPose2D() {
-            double x = 72 - ROBOT_HALF_LENGTH;
-            if (alliance == Alliance.RED) {
-                return new Pose2D(DistanceUnit.INCH, -x, START_Y, AngleUnit.DEGREES, START_HEADING);
+            double wallX = 72 - ROBOT_HALF_LENGTH;
+
+            double heading = alliance == Alliance.RED
+                    ? START_HEADING
+                    : AngleUnit.normalizeDegrees(START_HEADING + 180);
+
+            double y = alliance == Alliance.RED
+                    ? START_Y
+                    : -START_Y;
+
+            double x = alliance == Alliance.RED
+                    ? -wallX
+                    : wallX;
+
+            if (startSide == StartSide.FAR) {
+                x = -x;
+                heading = AngleUnit.normalizeDegrees(heading + 180);
             }
-            return new Pose2D(DistanceUnit.INCH, x, -START_Y, AngleUnit.DEGREES, AngleUnit.normalizeDegrees(START_HEADING + 180));
+
+            return new Pose2D(
+                    DistanceUnit.INCH,
+                    x,
+                    y,
+                    AngleUnit.DEGREES,
+                    AngleUnit.normalizeDegrees(heading)
+            );
+        }
+
+        public static StartPos forAllianceAndSide(
+                Alliance alliance,
+                StartSide side
+        ) {
+            if (alliance == Alliance.RED) {
+                return side == StartSide.FAR
+                        ? RED_FAR_WALL
+                        : RED_AUDIENCE_WALL;
+            }
+
+            return side == StartSide.FAR
+                    ? BLUE_FAR_WALL
+                    : BLUE_BACK_WALL;
         }
 
         public static StartPos forAlliance(Alliance alliance) {
-            for (StartPos pos : values()) {
-                if (pos.alliance == alliance) return pos;
-            }
-            return RED_AUDIENCE_WALL;
+            return forAllianceAndSide(alliance, START_SIDE);
         }
     }
 
@@ -108,14 +163,73 @@ public class RobotSettings {
     private static final String FILENAME = "RobotSettings.json";
 
     public RobotSettings() {
-        alliance = Alliance.RED;
+        alliance = SELECTED_ALLIANCE;
         distanceMethod = DistanceMethod.PINPOINT_ONLY;
-        startPosState = StartPos.RED_AUDIENCE_WALL;
+        startPosState = StartPos.forAllianceAndSide(
+                alliance,
+                START_SIDE
+        );
+    }
+
+    public void setStartPosition(
+            Alliance newAlliance,
+            StartSide side
+    ) {
+        alliance = newAlliance;
+        SELECTED_ALLIANCE = newAlliance;
+        START_SIDE = side;
+
+        startPosState = StartPos.forAllianceAndSide(
+                newAlliance,
+                side
+        );
+    }
+
+    public boolean updateSelection(Gamepad gamepad) {
+        if (gamepad == null) {
+            return false;
+        }
+
+        Alliance newAlliance = alliance;
+        StartSide newSide = startPosState != null
+                ? startPosState.getSide()
+                : START_SIDE;
+
+        if (gamepad.b) {
+            newAlliance = Alliance.RED;
+        } else if (gamepad.a) {
+            newAlliance = Alliance.BLUE;
+        }
+
+        if (gamepad.dpad_up) {
+            newSide = StartSide.NEAR;
+        } else if (gamepad.dpad_down) {
+            newSide = StartSide.FAR;
+        }
+
+        StartPos newPosition = StartPos.forAllianceAndSide(
+                newAlliance,
+                newSide
+        );
+
+        if (alliance != newAlliance
+                || startPosState != newPosition) {
+            setStartPosition(newAlliance, newSide);
+            save();
+            return true;
+        }
+
+        return false;
     }
 
     public void save() {
-        File file = AppUtil.getInstance().getSettingsFile(FILENAME);
-        Gson gson = new GsonBuilder().setPrettyPrinting().create();
+        File file = AppUtil.getInstance()
+                .getSettingsFile(FILENAME);
+
+        Gson gson = new GsonBuilder()
+                .setPrettyPrinting()
+                .create();
+
         try (FileWriter writer = new FileWriter(file)) {
             gson.toJson(this, writer);
         } catch (Exception e) {
@@ -125,16 +239,41 @@ public class RobotSettings {
 
     public static RobotSettings load() {
         RobotSettings defaults = new RobotSettings();
-        File file = AppUtil.getInstance().getSettingsFile(FILENAME);
+
+        File file = AppUtil.getInstance()
+                .getSettingsFile(FILENAME);
+
         try (FileReader reader = new FileReader(file)) {
-            RobotSettings loaded = new Gson().fromJson(reader, RobotSettings.class);
-            if (loaded == null) return defaults;
-            if (loaded.alliance == null) loaded.alliance = defaults.alliance;
-            if (loaded.distanceMethod == null) loaded.distanceMethod = defaults.distanceMethod;
-            if (loaded.startPosState == null || loaded.startPosState.getAlliance() != loaded.alliance) {
-                loaded.startPosState = StartPos.forAlliance(loaded.alliance);
+            RobotSettings loaded = new Gson().fromJson(
+                    reader,
+                    RobotSettings.class
+            );
+
+            if (loaded == null) {
+                return defaults;
             }
+
+            if (loaded.alliance == null) {
+                loaded.alliance = defaults.alliance;
+            }
+
+            if (loaded.distanceMethod == null) {
+                loaded.distanceMethod = defaults.distanceMethod;
+            }
+
+            if (loaded.startPosState == null
+                    || loaded.startPosState.getAlliance() != loaded.alliance) {
+                loaded.startPosState = StartPos.forAllianceAndSide(
+                        loaded.alliance,
+                        START_SIDE
+                );
+            }
+
+            SELECTED_ALLIANCE = loaded.alliance;
+            START_SIDE = loaded.startPosState.getSide();
+
             return loaded;
+
         } catch (Exception e) {
             return defaults;
         }
