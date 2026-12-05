@@ -86,6 +86,7 @@ public class TurretFSM {
         velocity = turretMotor.getVelocity() / turretMotor.getTicksPerRev() * 360.0 * gearRatio;
         predictedPos = currentPos + velocity * LOOKAHEAD_S;
 
+        checkFaults();
 
         if (!trackingValid) {
             turretMotor.set(0);
@@ -118,6 +119,12 @@ public class TurretFSM {
         state = (Math.abs(error) < TOLERANCE && stopped) ? State.ALIGNED : State.ALIGNING;
     }
 
+    private void checkFaults() {
+        if (currentPos > MAX_ANGLE + FAULT_MARGIN || currentPos < MIN_ANGLE - FAULT_MARGIN) {
+            fault(String.format("past limit at %.1f", currentPos));
+        }
+    }
+
     private double applyHardstops(double requested, double dt) {
         double power = Range.clip(requested, -POWER_CAP, POWER_CAP);
         limitedBy = "none";
@@ -139,6 +146,20 @@ public class TurretFSM {
         if (Math.abs(power) > cap) {
             power = Math.signum(power) * cap;
             limitedBy = "slow zone";
+        }
+
+        if (power > 0 && (predictedPos >= MAX_ANGLE || currentPos >= MAX_ANGLE)) {
+            power = 0;
+            limitedBy = "back limit";
+        }
+
+        if (power < 0 && (predictedPos <= MIN_ANGLE || currentPos <= MIN_ANGLE)) {
+            power = 0;
+            limitedBy = "right limit";
+        }
+
+        if (state == State.FAULTED) {
+            limitedBy = "fault";
         }
 
         return power;
@@ -175,10 +196,6 @@ public class TurretFSM {
 
     public double getTargetAngle() {
         return target;
-    }
-
-    public void setTurretManual(double turretManual) {
-        setTargetAngle(turretManual);
     }
 
     public void log() {

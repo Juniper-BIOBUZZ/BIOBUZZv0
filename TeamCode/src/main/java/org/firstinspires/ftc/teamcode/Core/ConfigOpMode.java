@@ -1,3 +1,4 @@
+
 package org.firstinspires.ftc.teamcode.Core;
 
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
@@ -7,47 +8,71 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 
-/*
- * Run this before a match to pick the alliance:
- *   Circle = red, Cross = blue
- *   the start position goes with the alliance (touching the wall in front of the up cell)
- *   press stop to save
- */
 @TeleOp(name = "Robot Settings", group = "A")
 public class ConfigOpMode extends LinearOpMode {
 
-    private boolean lastCircle, lastCross;
-
     @Override
-    public void runOpMode() {
+    public void runOpMode() throws InterruptedException {
         RobotSettings settings = RobotSettings.load();
 
-        telemetry.addLine("Press start, pick the alliance, then press stop to save");
+        telemetry.addLine("Press START to configure robot settings");
         telemetry.addData("Alliance", settings.alliance);
+        telemetry.addData("Starting side", settings.startPosState.getSide());
         telemetry.update();
 
         waitForStart();
 
         while (opModeIsActive()) {
-            if (gamepad1.b && !lastCircle) settings.alliance = RobotSettings.Alliance.RED;
-            if (gamepad1.a && !lastCross) settings.alliance = RobotSettings.Alliance.BLUE;
-            settings.startPosState = RobotSettings.StartPos.forAlliance(settings.alliance);
-
-            lastCircle = gamepad1.b;
-            lastCross = gamepad1.a;
+            settings.updateSelection(gamepad1);
 
             Pose2D start = settings.startPosState.getPose2D();
-            telemetry.addData("Alliance (Circle red, Cross blue)", settings.alliance);
-            telemetry.addData("Start position", settings.startPosState);
-            telemetry.addData("Start x / y / heading", String.format("%.1f / %.1f / %.1f",
-                    start.getX(DistanceUnit.INCH), start.getY(DistanceUnit.INCH), start.getHeading(AngleUnit.DEGREES)));
-            telemetry.addData("Cell facing up at the start", settings.alliance.startUpCell());
-            telemetry.addLine("Press stop to save");
+
+            telemetry.addData(
+                    "Alliance controls",
+                    "Circle: RED | Cross: BLUE"
+            );
+
+            telemetry.addData(
+                    "Side controls",
+                    "D-pad Up: HIVE SIDE | Down: FLOWER SIDE"
+            );
+
+            telemetry.addData(
+                    "Selected alliance",
+                    settings.alliance
+            );
+
+            telemetry.addData(
+                    "Selected side",
+                    settings.startPosState.getSide()
+            );
+
+            telemetry.addData(
+                    "Starting position",
+                    settings.startPosState
+            );
+
+            telemetry.addData(
+                    "Start X / Y / Heading",
+                    String.format(
+                            "%.1f / %.1f / %.1f",
+                            start.getX(DistanceUnit.INCH),
+                            start.getY(DistanceUnit.INCH),
+                            start.getHeading(AngleUnit.DEGREES)
+                    )
+            );
+
+            telemetry.addData(
+                    "Starting cell",
+                    settings.alliance.startUpCell()
+            );
+
+            telemetry.addLine("Press STOP to finish");
             telemetry.update();
+
+            idle();
         }
 
         settings.save();
-        telemetry.addLine("Saved");
-        telemetry.update();
     }
 }
