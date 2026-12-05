@@ -8,7 +8,6 @@ import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 import org.firstinspires.ftc.teamcode.Intake.IntakeFSM;
 import org.firstinspires.ftc.teamcode.Launcher.LauncherFSM;
-import org.firstinspires.ftc.teamcode.Launcher.TurretFSM;
 import org.firstinspires.ftc.teamcode.Transfer.GateFSM;
 import org.firstinspires.ftc.teamcode.Transfer.TransferFSM;
 import org.firstinspires.ftc.teamcode.Transfer.TransferMotorFSM;
@@ -83,6 +82,7 @@ public class MainTeleOp extends LinearOpMode {
         boolean secondLastTriangle = false;
         boolean secondLastCreate = false;
         boolean secondLastOptions = false;
+        boolean secondLastCross = false;
 
         while (opModeInInit()) {
             pinpoint.update();
@@ -149,9 +149,7 @@ public class MainTeleOp extends LinearOpMode {
                 // GAMEPAD 2
 
                 boolean secondCross = gamepad2.a;
-                boolean secondSquare = gamepad2.x;
                 boolean secondTriangle = gamepad2.y;
-                boolean secondCircle = gamepad2.b;
 
                 boolean secondDpadRight = gamepad2.dpad_right;
                 boolean secondDpadLeft = gamepad2.dpad_left;
@@ -180,7 +178,7 @@ public class MainTeleOp extends LinearOpMode {
                     beltEnabled = false;
                 }
 
- /*               if (secondDpadDown && !secondLastDpadDown) {
+/*                if (secondDpadDown && !secondLastDpadDown) {
                     if (secondTriangle) {
                         beltEnabled = false;
                     } else {
@@ -188,41 +186,43 @@ public class MainTeleOp extends LinearOpMode {
                     }
                 }*/
 
-                if (secondDpadDown) {
+                if (create && !manual && !secondLastCreate) {
+                    manual = true;
+                } else if (create && manual && !secondLastCreate) {
+                    manual = false;
+                }
+
+
+                if (secondDpadDown && !secondLastDpadDown) {
                     manualHood = Math.max(0.0, manualHood - 0.05);
-                    manual = true;
-
                 }
 
-                if (secondTriangle) {
+                if (secondDpadUp && !secondLastDpadUp) {
                     manualHood = Math.min(1.0, manualHood + 0.05);
-                    manual = true;
                 }
 
-                if (secondSquare) {
+                if (secondCross && !secondLastCross) {
                     manualRPM = Math.max(0, manualRPM - 25);
-                    manual = true;
                 }
 
-                if (secondDpadRight) {
+                if (secondTriangle && !secondLastTriangle) {
                     manualRPM += 25;
-                    manual = true;
                 }
 
-                if (secondDpadRight) {
+                if (secondDpadRight && !secondLastDpadRight) {
                     manualTurret -= 5;
-                    manual = true;
                 }
 
-                if (secondDpadLeft) {
+                if (secondDpadLeft && !secondLastDpadLeft) {
                     manualTurret += 5;
-                    manual = true;
                 }
 
                 RobotSettings.StartPos relocalPos = null;
 
+
                 if (secondCreate && !secondLastCreate) {
                     relocalPos = RobotSettings.StartPos.RED_AUDIENCE_WALL;
+
                 } else if (secondOptions && !secondLastOptions) {
                     relocalPos = RobotSettings.StartPos.BLUE_BACK_WALL;
                 }
@@ -231,8 +231,9 @@ public class MainTeleOp extends LinearOpMode {
                     Pose2D pose = relocalPos.getPose2D();
                     pinpoint.setPosition(pose);
 
-                    headingOffset = AngleUnit.normalizeDegrees(allianceForward - pose.getHeading(AngleUnit.DEGREES));
-                    fieldHeading[0] = allianceForward;
+                    double targetHeading = AngleUnit.normalizeDegrees(pose.getHeading(AngleUnit.DEGREES));
+                    headingOffset = AngleUnit.normalizeDegrees(targetHeading - pose.getHeading(AngleUnit.DEGREES));
+                    fieldHeading[0] = targetHeading;
                 }
 
                 if (manual) {
@@ -386,6 +387,7 @@ public class MainTeleOp extends LinearOpMode {
                 secondLastTriangle = secondTriangle;
                 secondLastCreate = secondCreate;
                 secondLastOptions = secondOptions;
+                secondLastCross = secondCross;
 
             }
         } finally {
