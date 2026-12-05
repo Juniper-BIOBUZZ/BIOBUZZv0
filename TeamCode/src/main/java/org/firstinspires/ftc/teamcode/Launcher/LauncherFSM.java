@@ -1,3 +1,4 @@
+
 package org.firstinspires.ftc.teamcode.Launcher;
 
 import com.acmerobotics.dashboard.config.Config;
@@ -23,7 +24,6 @@ public class LauncherFSM {
     public static double SHOT_DROP_RPM = 100;
     public static double FIRE_TIMEOUT = 1.0;
     public static double MIN_RECOVER_TIME = 0.15;
-
     public static double PITCH_COMPENSATION_ERROR_THRESHOLD = 40;
 
     public final TurretFSM turretFSM;
@@ -40,6 +40,7 @@ public class LauncherFSM {
 
     private double manualRPM = 0;
     private double manualHood = 0;
+    private double manualTurret = 0;
 
     private final ElapsedTime stateTimer = new ElapsedTime();
 
@@ -51,12 +52,7 @@ public class LauncherFSM {
     private double pitchReductionFactor = 0;
     private double flywheelError = 0;
 
-    public LauncherFSM(
-            HWMap hwMap,
-            Pinpoint pinpoint,
-            RobotSettings settings,
-            Logger logger
-    ) {
+    public LauncherFSM(HWMap hwMap, Pinpoint pinpoint, RobotSettings settings, Logger logger) {
         this.logger = logger;
 
         turretFSM = new TurretFSM(hwMap, logger);
@@ -68,36 +64,28 @@ public class LauncherFSM {
     public void updateState() {
         positionFSM.updateState();
 
-        double rpm = manual
-                ? manualRPM
-                : positionFSM.getTargetRPM();
-
-        baseHoodTarget = manual
-                ? manualHood
-                : positionFSM.getHoodTarget();
+        double rpm = manual ? manualRPM : positionFSM.getTargetRPM();
+        baseHoodTarget = manual ? manualHood : positionFSM.getHoodTarget();
 
         boolean trackingValid = positionFSM.isTrackingValid();
+        double turretTarget = manual ? manualTurret : positionFSM.getTurretTarget();
+        boolean allowTurret = manual || trackingValid;
 
-        if (trackingValid) {
-            turretFSM.setTargetAngle(positionFSM.getTurretTarget());
+        if (allowTurret) {
+            turretFSM.setTargetAngle(turretTarget);
         }
 
-        turretFSM.updateState(trackingValid);
+        turretFSM.updateState(allowTurret);
 
         boolean turretFaulted = turretFSM.FAULTED();
 
+        double targetFlywheelRPM = (!enabled || (!manual && !trackingValid)) ? 0 : rpm;
 
-        flywheelFSM.setTargetRPM(
-                trackingValid ? rpm : 0
-        );
-
-
+        flywheelFSM.setTargetRPM(targetFlywheelRPM);
         flywheelFSM.updateState();
 
         flywheelError = rpm - flywheelFSM.getCurrentRPM();
-        pitchReductionFactor = manual
-                ? 0
-                : positionFSM.getPitchReductionFactor();
+        pitchReductionFactor = manual ? 0 : positionFSM.getPitchReductionFactor();
 
         compensatedHoodTarget = baseHoodTarget;
 
@@ -105,20 +93,16 @@ public class LauncherFSM {
                 && trackingValid
                 && flywheelFSM.getCurrentRPM() < rpm
                 && flywheelError > PITCH_COMPENSATION_ERROR_THRESHOLD) {
-
-            compensatedHoodTarget =
-                    baseHoodTarget
-                            - flywheelError * pitchReductionFactor;
+            compensatedHoodTarget = baseHoodTarget - flywheelError * pitchReductionFactor;
         }
 
-        if (trackingValid) {
+        if (allowTurret) {
             pitchFSM.setTargetPosition(compensatedHoodTarget);
         }
 
         pitchFSM.updateState();
-        boolean faulted = pitchFSM.FAULTED();
 
-        if (faulted) {
+        if (pitchFSM.FAULTED()) {
             flywheelFSM.setTargetRPM(0);
             setState(State.FAULTED);
             return;
@@ -134,13 +118,11 @@ public class LauncherFSM {
             return;
         }
 
-
-        boolean aimed =
-                !turretFSM.FAULTED()
-                        && turretFSM.ALIGNED()
-                        && pitchFSM.ALIGNED()
-                        && flywheelFSM.AT_SPEED()
-                        && !positionFSM.OUT_OF_RANGE();
+        boolean aimed = !turretFaulted
+                && turretFSM.ALIGNED()
+                && pitchFSM.ALIGNED()
+                && flywheelFSM.AT_SPEED()
+                && !positionFSM.OUT_OF_RANGE();
 
         switch (state) {
             case OFF:
@@ -161,36 +143,23 @@ public class LauncherFSM {
                 break;
 
             case FIRING:
-                lowestRPMThisShot = Math.min(
-                        lowestRPMThisShot,
-                        flywheelFSM.getCurrentRPM()
-                );
+                lowestRPMThisShot = Math.min(lowestRPMThisShot, flywheelFSM.getCurrentRPM());
 
-                boolean ballWentThrough =
-                        flywheelFSM.getCurrentRPM()
-                                < flywheelFSM.getTargetRPM() - SHOT_DROP_RPM;
+                boolean ballWentThrough = flywheelFSM.getCurrentRPM()
+                        < flywheelFSM.getTargetRPM() - SHOT_DROP_RPM;
 
-                if (ballWentThrough
-                        || stateTimer.seconds() > FIRE_TIMEOUT) {
-
-                    lastShotDip =
-                            flywheelFSM.getTargetRPM()
-                                    - lowestRPMThisShot;
-
+                if (ballWentThrough || stateTimer.seconds() > FIRE_TIMEOUT) {
+                    lastShotDip = flywheelFSM.getTargetRPM() - lowestRPMThisShot;
                     setState(State.RECOVERING);
                 }
                 break;
 
             case RECOVERING:
-                lowestRPMThisShot = Math.min(
-                        lowestRPMThisShot,
-                        flywheelFSM.getCurrentRPM()
-                );
+                lowestRPMThisShot = Math.min(lowestRPMThisShot, flywheelFSM.getCurrentRPM());
 
                 lastShotDip = Math.max(
                         lastShotDip,
-                        flywheelFSM.getTargetRPM()
-                                - lowestRPMThisShot
+                        flywheelFSM.getTargetRPM() - lowestRPMThisShot
                 );
 
                 if (stateTimer.seconds() > MIN_RECOVER_TIME && aimed) {
@@ -209,7 +178,9 @@ public class LauncherFSM {
 
     public boolean isReady() {
         return state == State.READY
-                && positionFSM.isTrackingValid();
+                && positionFSM.isTrackingValid()
+                && !turretFSM.FAULTED()
+                && !pitchFSM.FAULTED();
     }
 
     public void shotStarted() {
@@ -231,14 +202,11 @@ public class LauncherFSM {
         return enabled;
     }
 
-    public void setManual(
-            boolean manual,
-            double rpm,
-            double hood
-    ) {
+    public void setManual(boolean manual, double rpm, double hood, double turret) {
         this.manual = manual;
         manualRPM = rpm;
         manualHood = hood;
+        manualTurret = turret;
     }
 
     public void switchCell() {
@@ -250,59 +218,14 @@ public class LauncherFSM {
     }
 
     public void log() {
-        logger.log(
-                "<font color='yellow'>----------LAUNCHER----------</font>",
-                "",
-                Logger.LogLevels.PRODUCTION
-        );
-
-        logger.log(
-                "Launcher state",
-                state,
-                Logger.LogLevels.PRODUCTION
-        );
-
-        logger.log(
-                "<b>Ready to fire</b>",
-                isReady()
-                        ? "<font color='green'><b>YES</b></font>"
-                        : "no",
-                Logger.LogLevels.PRODUCTION
-        );
-
-        logger.log(
-                "Launcher mode",
-                manual ? "manual" : "auto",
-                Logger.LogLevels.DEBUG
-        );
-
-        logger.log(
-                "Last shot rpm dip",
-                String.format("%.0f", lastShotDip),
-                Logger.LogLevels.DEBUG
-        );
-
-        logger.log(
-                "Flywheel error",
-                String.format("%.0f", flywheelError),
-                Logger.LogLevels.DEBUG
-        );
-
-        logger.log(
-                "Base / compensated pitch",
-                String.format(
-                        "%.3f / %.3f",
-                        baseHoodTarget,
-                        compensatedHoodTarget
-                ),
-                Logger.LogLevels.DEBUG
-        );
-
-        logger.log(
-                "Pitch reduction factor",
-                String.format("%.5f", pitchReductionFactor),
-                Logger.LogLevels.DEBUG
-        );
+        logger.log("<font color='yellow'>----------LAUNCHER----------</font>", "", Logger.LogLevels.PRODUCTION);
+        logger.log("Launcher state", state, Logger.LogLevels.PRODUCTION);
+        logger.log("Ready to fire", isReady() ? "<font color='green'>YES</font>" : "<font color='red'>NO</font>", Logger.LogLevels.PRODUCTION);
+        logger.log("Launcher mode", manual ? "manual" : "auto", Logger.LogLevels.DEBUG);
+        logger.log("Last shot rpm dip", String.format("%.0f", lastShotDip), Logger.LogLevels.DEBUG);
+        logger.log("Flywheel error", String.format("%.0f", flywheelError), Logger.LogLevels.DEBUG);
+        logger.log("Base / compensated pitch", String.format("%.3f / %.3f", baseHoodTarget, compensatedHoodTarget), Logger.LogLevels.DEBUG);
+        logger.log("Pitch reduction factor", String.format("%.5f", pitchReductionFactor), Logger.LogLevels.DEBUG);
 
         positionFSM.log();
         turretFSM.log();

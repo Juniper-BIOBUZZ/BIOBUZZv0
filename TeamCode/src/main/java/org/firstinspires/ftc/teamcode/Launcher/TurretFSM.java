@@ -159,7 +159,6 @@ public class TurretFSM {
         }
 
         if (state == State.FAULTED) {
-            power = 0;
             limitedBy = "fault";
         }
 

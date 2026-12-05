@@ -73,40 +73,11 @@ public class PitchFSM {
     }
 
     public void log() {
-        logger.log(
-                "<font color='yellow'>----------PITCH----------</font>",
-                "",
-                Logger.LogLevels.PRODUCTION
-        );
-
-        logger.log(
-                "Pitch state",
-                state,
-                Logger.LogLevels.PRODUCTION
-        );
-
-        logger.log(
-                "Pitch target position",
-                String.format("%.3f", targetPosition),
-                Logger.LogLevels.PRODUCTION
-        );
-
-        logger.log(
-                "Pitch commanded position",
-                String.format("%.3f", pitchServo.getPosition()),
-                Logger.LogLevels.PRODUCTION
-        );
-
-        logger.log(
-                "Pitch encoder angle",
-                String.format("%.1f", pitchServo.getServoAngle()),
-                Logger.LogLevels.PRODUCTION
-        );
-
-        logger.log(
-                "Pitch encoder voltage",
-                String.format("%.3f", pitchServo.readAndGetVoltage()),
-                Logger.LogLevels.DEBUG
-        );
+        logger.log("<font color='yellow'>----------PITCH----------</font>", "", Logger.LogLevels.PRODUCTION);
+        logger.log("Pitch state", state, Logger.LogLevels.PRODUCTION);
+        logger.log("Pitch target position", String.format("%.3f", targetPosition), Logger.LogLevels.PRODUCTION);
+        logger.log("Pitch commanded position", String.format("%.3f", pitchServo.getPosition()), Logger.LogLevels.PRODUCTION);
+        logger.log("Pitch encoder angle", String.format("%.1f", pitchServo.getServoAngle()), Logger.LogLevels.PRODUCTION);
+        logger.log("Pitch encoder voltage", String.format("%.3f", pitchServo.readAndGetVoltage()), Logger.LogLevels.DEBUG);
     }
 }
