@@ -1,3 +1,4 @@
+/*
 
 package org.firstinspires.ftc.teamcode.Launcher.testClasses;
 
@@ -15,6 +16,7 @@ import org.firstinspires.ftc.teamcode.Core.Pinpoint;
 import org.firstinspires.ftc.teamcode.Core.RobotSettings;
 import org.firstinspires.ftc.teamcode.Launcher.LauncherFSM;
 
+*/
 /*
  * Launcher FSM test:
  *   run Robot Settings first and pick the alliance
@@ -30,7 +32,8 @@ import org.firstinspires.ftc.teamcode.Launcher.LauncherFSM;
  *   Dpad left/right changes hood +/-1 in manual mode
  *   R1 marks a shot
  *   Share switches DEBUG/PRODUCTION telemetry
- */
+ *//*
+
 
 @TeleOp(group = "Launcher", name = "Launcher FSM Test")
 public class LauncherFSMTest extends LinearOpMode {
@@ -106,7 +109,7 @@ public class LauncherFSMTest extends LinearOpMode {
             lastLeft = gamepad1.dpad_left;
             lastRight = gamepad1.dpad_right;
 
-            launcher.setManual(manual, manualRPM, manualHood);
+            launcher.setManual(manual, manualRPM, manualHood, );
             launcher.updateState();
 
             if (gamepad1.right_bumper && !lastRB) launcher.shotStarted();
@@ -161,3 +164,4 @@ public class LauncherFSMTest extends LinearOpMode {
         mechanumHardwareMap.getBackRightMotor().setPower(0);
     }
 }
+*/

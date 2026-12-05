@@ -1,15 +1,14 @@
-
 package org.firstinspires.ftc.teamcode.Core;
 
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
-import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 import org.firstinspires.ftc.teamcode.Intake.IntakeFSM;
 import org.firstinspires.ftc.teamcode.Launcher.LauncherFSM;
+import org.firstinspires.ftc.teamcode.Launcher.TurretFSM;
 import org.firstinspires.ftc.teamcode.Transfer.GateFSM;
 import org.firstinspires.ftc.teamcode.Transfer.TransferFSM;
 import org.firstinspires.ftc.teamcode.Transfer.TransferMotorFSM;
@@ -19,52 +18,48 @@ public class MainTeleOp extends LinearOpMode {
 
     private static final double BELT_TARGET_RPM = 700;
 
-    public static double GATE_PULSE_UP_POSITION = 0.20;
-    public static double GATE_PULSE_MS = 350;
-
     @Override
     public void runOpMode() throws InterruptedException {
         Logger logger = new Logger(telemetry);
         HWMap hwMap = new HWMap(hardwareMap);
         MechanumHardwareMap driveMap = new MechanumHardwareMap(hardwareMap);
-        NewIntakeTransferHWmap intakeTransferMap =
-                new NewIntakeTransferHWmap(hardwareMap);
-
+        NewIntakeTransferHWmap intakeTransferMap = new NewIntakeTransferHWmap(hardwareMap);
         RobotSettings settings = RobotSettings.load();
 
-        RobotSettings.StartPos selectedStart = settings.startPosState;
-        Pose2D start = selectedStart.getPose2D();
+        Pose2D start = RobotSettings.StartPos.forAlliance(settings.alliance).getPose2D();
 
         Pinpoint pinpoint = new Pinpoint(driveMap);
         pinpoint.setPosition(start);
 
+        LauncherFSM launcher = new LauncherFSM(hwMap, pinpoint, settings, logger);
+        launcher.setEnabled(true);
+
         TransferMotorFSM.targetVelocity = 0;
         GateFSM.targetPosition = GateFSM.positionDown;
 
-        TransferFSM transferFSM = new TransferFSM(
-                intakeTransferMap,
-                telemetry
-        );
-
-        IntakeFSM intakeFSM = new IntakeFSM(
-                intakeTransferMap,
-                telemetry,
-                transferFSM
-        );
+        TransferFSM transferFSM = new TransferFSM(intakeTransferMap, telemetry);
+        IntakeFSM intakeFSM = new IntakeFSM(intakeTransferMap, telemetry, transferFSM);
 
         double allianceForward = -90;
-
-        final double[] fieldHeading = {
-                start.getHeading(AngleUnit.DEGREES)
-        };
-
+        final double[] fieldHeading = {start.getHeading(AngleUnit.DEGREES)};
         double headingOffset = 0;
 
+        Drivetrain drivetrain = new Drivetrain(
+                telemetry,
+                gamepad1,
+                driveMap,
+                () -> fieldHeading[0],
+                settings.alliance
+        );
+        drivetrain.setFieldCentric(true);
         boolean manual = false;
         boolean beltEnabled = true;
 
         double manualRPM = 1500;
         double manualHood = 0.5;
+        double manualTurret = 0;
+
+        // GAMEPAD 1
 
         boolean lastCross = false;
         boolean lastSquare = false;
@@ -79,18 +74,17 @@ public class MainTeleOp extends LinearOpMode {
         boolean lastOptions = false;
         boolean lastL2 = false;
 
-        ElapsedTime gatePulseTimer = new ElapsedTime();
-        double gatePulseEndMs = -1;
+        // GAMEPAD 2
+
+        boolean secondLastDpadUp = false;
+        boolean secondLastDpadRight = false;
+        boolean secondLastDpadLeft = false;
+        boolean secondLastDpadDown = false;
+        boolean secondLastTriangle = false;
+        boolean secondLastCreate = false;
+        boolean secondLastOptions = false;
 
         while (opModeInInit()) {
-            if (settings.updateSelection(gamepad1)) {
-                selectedStart = settings.startPosState;
-                start = selectedStart.getPose2D();
-
-                pinpoint.setPosition(start);
-                fieldHeading[0] = start.getHeading(AngleUnit.DEGREES);
-            }
-
             pinpoint.update();
 
             logger.log(
@@ -98,49 +92,9 @@ public class MainTeleOp extends LinearOpMode {
                     "",
                     Logger.LogLevels.PRODUCTION
             );
-
-            logger.log(
-                    "Alliance controls",
-                    "Circle: RED; Cross: BLUE",
-                    Logger.LogLevels.PRODUCTION
-            );
-
-            logger.log(
-                    "Starting side controls",
-                    "D-pad Up: NEAR; Down: FAR",
-                    Logger.LogLevels.PRODUCTION
-            );
-
-            logger.log(
-                    "Alliance",
-                    settings.alliance,
-                    Logger.LogLevels.PRODUCTION
-            );
-
-            logger.log(
-                    "Starting side",
-                    settings.startPosState.getSide(),
-                    Logger.LogLevels.PRODUCTION
-            );
-
-            logger.log(
-                    "Starting position",
-                    selectedStart,
-                    Logger.LogLevels.PRODUCTION
-            );
-
-            logger.log(
-                    "Start pose set",
-                    pinpoint.positionSet(),
-                    Logger.LogLevels.PRODUCTION
-            );
-
-            logger.log(
-                    "Pinpoint status",
-                    pinpoint.getStatus(),
-                    Logger.LogLevels.PRODUCTION
-            );
-
+            logger.log("Alliance", settings.alliance, Logger.LogLevels.PRODUCTION);
+            logger.log("Start pose set", pinpoint.positionSet() ? "<font color='green'>YES</font>" : "<font color='red'>NO</font>", Logger.LogLevels.PRODUCTION);
+            logger.log("Pinpoint status", "READY".equals(pinpoint.getStatus()) ? "<font color='green'>READY</font>" : "<font color='red'>" + pinpoint.getStatus() + "</font>", Logger.LogLevels.PRODUCTION);
             logger.log(
                     "Expected X / Y / heading",
                     String.format(
@@ -151,7 +105,6 @@ public class MainTeleOp extends LinearOpMode {
                     ),
                     Logger.LogLevels.PRODUCTION
             );
-
             logger.log(
                     "Pinpoint X / Y / heading",
                     String.format(
@@ -171,31 +124,11 @@ public class MainTeleOp extends LinearOpMode {
             return;
         }
 
-        LauncherFSM launcher = new LauncherFSM(
-                hwMap,
-                pinpoint,
-                settings,
-                logger
-        );
-
-        launcher.setEnabled(true);
-
-        Drivetrain drivetrain = new Drivetrain(
-                telemetry,
-                gamepad1,
-                driveMap,
-                () -> fieldHeading[0],
-                settings.alliance
-        );
-
-        drivetrain.setFieldCentric(true);
-
-        lastCross = gamepad1.a;
-        lastCircle = gamepad1.b;
-        lastDpadUp = gamepad1.dpad_up;
-
         try {
             while (opModeIsActive()) {
+
+                // GAMEPAD 1
+
                 boolean cross = gamepad1.a;
                 boolean square = gamepad1.x;
                 boolean triangle = gamepad1.y;
@@ -212,6 +145,21 @@ public class MainTeleOp extends LinearOpMode {
 
                 boolean create = gamepad1.back;
                 boolean options = gamepad1.start;
+
+                // GAMEPAD 2
+
+                boolean secondCross = gamepad2.a;
+                boolean secondSquare = gamepad2.x;
+                boolean secondTriangle = gamepad2.y;
+                boolean secondCircle = gamepad2.b;
+
+                boolean secondDpadRight = gamepad2.dpad_right;
+                boolean secondDpadLeft = gamepad2.dpad_left;
+                boolean secondDpadUp = gamepad2.dpad_up;
+                boolean secondDpadDown = gamepad2.dpad_down;
+
+                boolean secondCreate = gamepad2.back;
+                boolean secondOptions = gamepad2.start;
 
                 logger.updateLoggingLevel(create && !lastCreate);
 
@@ -232,6 +180,61 @@ public class MainTeleOp extends LinearOpMode {
                     beltEnabled = false;
                 }
 
+ /*               if (secondDpadDown && !secondLastDpadDown) {
+                    if (secondTriangle) {
+                        beltEnabled = false;
+                    } else {
+                        beltEnabled = true;
+                    }
+                }*/
+
+                if (secondDpadDown) {
+                    manualHood = Math.max(0.0, manualHood - 0.05);
+                    manual = true;
+
+                }
+
+                if (secondTriangle) {
+                    manualHood = Math.min(1.0, manualHood + 0.05);
+                    manual = true;
+                }
+
+                if (secondSquare) {
+                    manualRPM = Math.max(0, manualRPM - 25);
+                    manual = true;
+                }
+
+                if (secondDpadRight) {
+                    manualRPM += 25;
+                    manual = true;
+                }
+
+                if (secondDpadRight) {
+                    manualTurret -= 5;
+                    manual = true;
+                }
+
+                if (secondDpadLeft) {
+                    manualTurret += 5;
+                    manual = true;
+                }
+
+                RobotSettings.StartPos relocalPos = null;
+
+                if (secondCreate && !secondLastCreate) {
+                    relocalPos = RobotSettings.StartPos.RED_AUDIENCE_WALL;
+                } else if (secondOptions && !secondLastOptions) {
+                    relocalPos = RobotSettings.StartPos.BLUE_BACK_WALL;
+                }
+
+                if (relocalPos != null) {
+                    Pose2D pose = relocalPos.getPose2D();
+                    pinpoint.setPosition(pose);
+
+                    headingOffset = AngleUnit.normalizeDegrees(allianceForward - pose.getHeading(AngleUnit.DEGREES));
+                    fieldHeading[0] = allianceForward;
+                }
+
                 if (manual) {
                     if (dpadUp && !lastDpadUp) {
                         manualRPM += 25;
@@ -250,57 +253,35 @@ public class MainTeleOp extends LinearOpMode {
                     }
                 }
 
-                launcher.setManual(
-                        manual,
-                        manualRPM,
-                        manualHood
-                );
-
+                launcher.setManual(manual, manualRPM, manualHood, manualTurret);
                 launcher.updateState();
 
                 if (r1 && !lastR1) {
                     launcher.shotStarted();
-
-                    gatePulseEndMs = gatePulseTimer.milliseconds()
-                            + Math.max(0, GATE_PULSE_MS);
                 }
 
                 intakeFSM.updateState(
                         circle && !lastCircle,
                         l1 && !lastL1
                 );
-
-                double flywheelTargetRPM =
-                        launcher.flywheelFSM.getTargetRPM();
-
-                double flywheelCurrentRPM =
-                        launcher.flywheelFSM.getCurrentRPM();
+                double flywheelTargetRPM = launcher.flywheelFSM.getTargetRPM();
+                double flywheelCurrentRPM = launcher.flywheelFSM.getCurrentRPM();
 
                 boolean flywheelReadyForTransfer =
                         flywheelTargetRPM > 0
-                                && flywheelCurrentRPM
-                                >= flywheelTargetRPM - 100;
+                                && flywheelCurrentRPM >= flywheelTargetRPM - 100;
 
                 TransferMotorFSM.targetVelocity =
                         beltEnabled && flywheelReadyForTransfer
                                 ? BELT_TARGET_RPM
                                 : 0;
 
-                transferFSM.updateState(false, false);
-
-                boolean gatePulseActive =
-                        gatePulseTimer.milliseconds() < gatePulseEndMs;
-
-                double gateCommand = r2
+                GateFSM.targetPosition = r2
                         ? GateFSM.positionUp
-                        : gatePulseActive
-                        ? GATE_PULSE_UP_POSITION
                         : GateFSM.positionDown;
 
-                GateFSM.targetPosition = gateCommand;
 
-                intakeTransferMap.getTransferServo()
-                        .setPosition(gateCommand);
+                transferFSM.updateState(false, false);
 
                 boolean poseValid = pinpoint.positionSet()
                         && "READY".equals(pinpoint.getStatus())
@@ -317,32 +298,22 @@ public class MainTeleOp extends LinearOpMode {
                         headingOffset = AngleUnit.normalizeDegrees(
                                 allianceForward - pinpoint.getHeading()
                         );
-
                         fieldHeading[0] = allianceForward;
                     }
                 }
 
-                if (poseValid || !drivetrain.isFieldCentric()) {
-                    drivetrain.update();
-                } else {
-                    driveMap.getFrontLeftMotor().setPower(0);
-                    driveMap.getFrontRightMotor().setPower(0);
-                    driveMap.getBackLeftMotor().setPower(0);
-                    driveMap.getBackRightMotor().setPower(0);
-                }
+                drivetrain.update();
 
                 logger.log(
                         "<font color='yellow'>----------INTAKE / TRANSFER----------</font>",
                         "",
                         Logger.LogLevels.PRODUCTION
                 );
-
                 logger.log(
                         "Intake controls",
                         "L1: stop/start; Circle: intake/eject",
                         Logger.LogLevels.PRODUCTION
                 );
-
                 logger.log(
                         "Combined stop",
                         "L2: stop intake + transfer",
@@ -350,76 +321,48 @@ public class MainTeleOp extends LinearOpMode {
                 );
 
                 String transferStatus;
-
                 if (!beltEnabled) {
-                    transferStatus = "STOPPED BY DRIVER";
+                    transferStatus = "<font color='red'>STOPPED BY DRIVER</font>";
                 } else if (!flywheelReadyForTransfer) {
-                    transferStatus = "PAUSED - FLYWHEEL BELOW TARGET";
+                    transferStatus = "<font color='orange'>PAUSED - FLYWHEEL BELOW TARGET</font>";
                 } else {
-                    transferStatus = "RUNNING (" + BELT_TARGET_RPM + " RPM)";
+                    transferStatus = "<font color='green'>RUNNING (" + (int) BELT_TARGET_RPM + " RPM)</font>";
                 }
 
-                logger.log(
-                        "Transfer belt",
-                        transferStatus,
-                        Logger.LogLevels.PRODUCTION
-                );
-
+                logger.log("Transfer belt", transferStatus, Logger.LogLevels.PRODUCTION);
                 logger.log(
                         "Gate (R2)",
-                        r2
-                                ? "HELD UP"
-                                : gatePulseActive
-                                ? "R1 PULSE"
-                                : "DOWN",
+                        r2 ? "<font color='green'>UP</font>" : "DOWN",
                         Logger.LogLevels.PRODUCTION
                 );
-
-                logger.log(
-                        "Pinpoint drive valid",
-                        poseValid,
-                        Logger.LogLevels.PRODUCTION
-                );
-
+                logger.log("Pinpoint drive valid", poseValid ? "<font color='green'>YES</font>" : "<font color='red'>NO</font>", Logger.LogLevels.PRODUCTION);
                 logger.log(
                         "FC field heading",
-                        String.format("%.1f", fieldHeading[0]),
+                        String.format("%.1f&deg;", fieldHeading[0]),
                         Logger.LogLevels.DEBUG
                 );
-
                 logger.log(
                         "Pinpoint X / Y / heading",
                         String.format(
-                                "%.1f / %.1f / %.1f",
+                                "%.1f in / %.1f in / %.1f&deg;",
                                 pinpoint.getX(),
                                 pinpoint.getY(),
                                 pinpoint.getHeading()
                         ),
                         Logger.LogLevels.DEBUG
                 );
-
-                logger.log(
-                        "Flywheel enabled",
-                        launcher.isEnabled(),
-                        Logger.LogLevels.PRODUCTION
-                );
+                logger.log("Flywheel enabled", launcher.isEnabled() ? "<font color='green'>YES</font>" : "<font color='red'>NO</font>", Logger.LogLevels.PRODUCTION);
 
                 if (manual) {
-                    logger.log(
-                            "Manual RPM",
-                            manualRPM,
-                            Logger.LogLevels.PRODUCTION
-                    );
-
-                    logger.log(
-                            "Manual hood",
-                            manualHood,
-                            Logger.LogLevels.PRODUCTION
-                    );
+                    logger.log("Manual RPM", String.format("%.0f", manualRPM), Logger.LogLevels.PRODUCTION);
+                    logger.log("Manual hood", String.format("%.2f", manualHood), Logger.LogLevels.PRODUCTION);
+                    logger.log("Manual turret", String.format("%.1f&deg;", manualTurret), Logger.LogLevels.PRODUCTION);
                 }
 
                 launcher.log();
                 logger.print();
+
+                // GAMEPAD 1
 
                 lastCross = cross;
                 lastSquare = square;
@@ -433,6 +376,17 @@ public class MainTeleOp extends LinearOpMode {
                 lastDpadUp = dpadUp;
                 lastCreate = create;
                 lastOptions = options;
+
+                // GAMEPAD 2
+
+                secondLastDpadUp = secondDpadUp;
+                secondLastDpadRight = secondDpadRight;
+                secondLastDpadLeft = secondDpadLeft;
+                secondLastDpadDown = secondDpadDown;
+                secondLastTriangle = secondTriangle;
+                secondLastCreate = secondCreate;
+                secondLastOptions = secondOptions;
+
             }
         } finally {
             driveMap.getFrontLeftMotor().setPower(0);
@@ -441,18 +395,14 @@ public class MainTeleOp extends LinearOpMode {
             driveMap.getBackRightMotor().setPower(0);
 
             TransferMotorFSM.targetVelocity = 0;
-
             intakeTransferMap.getIntakeMotor().stopMotor();
             intakeTransferMap.getTransferMotor().stopMotor();
-
             hwMap.getFlywheelMotor().stopMotor();
             hwMap.getTurretMotor().stopMotor();
             hwMap.getPitchServo().setPosition(0);
 
             GateFSM.targetPosition = GateFSM.positionDown;
-
-            intakeTransferMap.getTransferServo()
-                    .setPosition(GateFSM.positionDown);
+            intakeTransferMap.getTransferServo().setPosition(GateFSM.positionDown);
         }
     }
 }

@@ -40,6 +40,7 @@ public class LauncherFSM {
 
     private double manualRPM = 0;
     private double manualHood = 0;
+    private double manualTurret = 0;
 
     private final ElapsedTime stateTimer = new ElapsedTime();
 
@@ -78,20 +79,22 @@ public class LauncherFSM {
 
         boolean trackingValid = positionFSM.isTrackingValid();
 
-        if (trackingValid) {
-            turretFSM.setTargetAngle(positionFSM.getTurretTarget());
+        double turretTarget = manual ? manualTurret : positionFSM.getTurretTarget();
+        boolean allowTurret = manual || trackingValid;
+
+        if (allowTurret) {
+            turretFSM.setTargetAngle(turretTarget);
         }
 
-        turretFSM.updateState(trackingValid);
+        turretFSM.updateState(allowTurret);
 
         boolean turretFaulted = turretFSM.FAULTED();
 
+        double targetFlywheelRPM = (!enabled || turretFaulted || (!manual && !trackingValid))
+                ? 0
+                : rpm;
 
-        flywheelFSM.setTargetRPM(
-                trackingValid ? rpm : 0
-        );
-
-
+        flywheelFSM.setTargetRPM(targetFlywheelRPM);
         flywheelFSM.updateState();
 
         flywheelError = rpm - flywheelFSM.getCurrentRPM();
@@ -111,12 +114,15 @@ public class LauncherFSM {
                             - flywheelError * pitchReductionFactor;
         }
 
-        if (trackingValid) {
+        if (allowTurret) {
             pitchFSM.setTargetPosition(compensatedHoodTarget);
         }
 
         pitchFSM.updateState();
-        boolean faulted = pitchFSM.FAULTED();
+
+        boolean faulted =
+                turretFSM.FAULTED()
+                        || pitchFSM.FAULTED();
 
         if (faulted) {
             flywheelFSM.setTargetRPM(0);
@@ -134,10 +140,8 @@ public class LauncherFSM {
             return;
         }
 
-
         boolean aimed =
-                !turretFSM.FAULTED()
-                        && turretFSM.ALIGNED()
+                turretFSM.ALIGNED()
                         && pitchFSM.ALIGNED()
                         && flywheelFSM.AT_SPEED()
                         && !positionFSM.OUT_OF_RANGE();
@@ -234,11 +238,13 @@ public class LauncherFSM {
     public void setManual(
             boolean manual,
             double rpm,
-            double hood
+            double hood,
+            double turret
     ) {
         this.manual = manual;
         manualRPM = rpm;
         manualHood = hood;
+        manualTurret = turret;
     }
 
     public void switchCell() {
@@ -263,10 +269,10 @@ public class LauncherFSM {
         );
 
         logger.log(
-                "<b>Ready to fire</b>",
+                "Ready to fire",
                 isReady()
-                        ? "<font color='green'><b>YES</b></font>"
-                        : "no",
+                        ? "<font color='green'>YES</font>"
+                        : "<font color='red'>NO</font>",
                 Logger.LogLevels.PRODUCTION
         );
 

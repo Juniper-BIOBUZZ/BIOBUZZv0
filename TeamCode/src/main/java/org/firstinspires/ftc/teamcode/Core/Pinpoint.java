@@ -103,7 +103,7 @@ public class Pinpoint {
             double turned = Math.abs(AngleUnit.normalizeDegrees(newHeading - heading));
             if (moved > JUMP_DISTANCE || turned > JUMP_HEADING) {
                 jumpCount++;
-                lastJump = String.format("%.1f, %.1f, %.0f -> %.1f, %.1f, %.0f at %.1f s after init, status %s",
+                lastJump = String.format("%.1f, %.1f, %.0f -&gt; %.1f, %.1f, %.0f at %.1f s after init, status %s",
                         x, y, heading, newX, newY, newHeading, sinceInit.seconds(), odo.getDeviceStatus());
             }
         }
