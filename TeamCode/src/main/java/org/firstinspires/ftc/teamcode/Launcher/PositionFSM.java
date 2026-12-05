@@ -84,7 +84,10 @@ public class PositionFSM {
         this.pinpoint = pinpoint;
         this.logger = logger;
         alliance = settings.alliance;
-        cell = alliance.startUpCell();
+        cell = settings.startPosState.getSide() == RobotSettings.StartSide.FLOWER_SIDE
+                ? alliance.startUpCell().other()
+                : alliance.startUpCell();
+
 
         buildMaps();
     }
@@ -382,8 +385,8 @@ public class PositionFSM {
                 !trackingValid
                         ? "<font color='red'>" + trackingStatus + "</font>"
                         : state == State.OUT_OF_RANGE
-                        ? "<font color='orange'>OUT OF RANGE, turn the robot</font>"
-                        : "in range",
+                          ? "<font color='orange'>OUT OF RANGE, turn the robot</font>"
+                          : "in range",
                 Logger.LogLevels.PRODUCTION
         );
 
@@ -405,70 +408,15 @@ public class PositionFSM {
                     Logger.LogLevels.PRODUCTION
             );
         }
-
-        logger.log(
-                "Goal distance",
-                String.format("%.1f in", distance),
-                Logger.LogLevels.PRODUCTION
-        );
-
-        logger.log(
-                "<b><font color='purple'>Pinpoint X</font></b>",
-                String.format("%.1f", pinpoint.getX()),
-                Logger.LogLevels.DEBUG
-        );
-
-        logger.log(
-                "<b><font color='purple'>Pinpoint Y</font></b>",
-                String.format("%.1f", pinpoint.getY()),
-                Logger.LogLevels.DEBUG
-        );
-
-        logger.log(
-                "<b><font color='purple'>Pinpoint Heading</font></b>",
-                String.format("%.1f", pinpoint.getHeading()),
-                Logger.LogLevels.DEBUG
-        );
-
-        logger.log(
-                "<b><font color='purple'>Pinpoint status</font></b>",
-                pinpoint.getStatus(),
-                Logger.LogLevels.DEBUG
-        );
-
-        logger.log(
-                "<b><font color='purple'>Start pose sent</font></b>",
-                pinpoint.getTimesSent() + "x",
-                Logger.LogLevels.DEBUG
-        );
-
-        logger.log(
-                "Goal x / y",
-                String.format("%.1f / %.1f", goalX, goalY),
-                Logger.LogLevels.DEBUG
-        );
-
-        logger.log(
-                "Goal bearing (robot)",
-                String.format("%.1f", robotBearing),
-                Logger.LogLevels.DEBUG
-        );
-
-        logger.log(
-                "Turret target from position",
-                String.format("%.1f", turretTarget),
-                Logger.LogLevels.DEBUG
-        );
-
-        logger.log(
-                "Table RPM / hood / pitch reduction",
-                String.format(
-                        "%.0f / %.3f / %.5f",
-                        targetRPM,
-                        hoodTarget,
-                        pitchReductionFactor
-                ),
-                Logger.LogLevels.DEBUG
-        );
+        logger.log("Goal distance", String.format("%.1f in", distance), Logger.LogLevels.PRODUCTION);
+        logger.log("<b><font color='purple'>Pinpoint X</font></b>", String.format("%.1f", pinpoint.getX()), Logger.LogLevels.DEBUG);
+        logger.log("<b><font color='purple'>Pinpoint Y</font></b>", String.format("%.1f", pinpoint.getY()), Logger.LogLevels.DEBUG);
+        logger.log("<b><font color='purple'>Pinpoint Heading</font></b>", String.format("%.1f", pinpoint.getHeading()), Logger.LogLevels.DEBUG);
+        logger.log("<b><font color='purple'>Pinpoint status</font></b>", pinpoint.getStatus(), Logger.LogLevels.DEBUG);
+        logger.log("<b><font color='purple'>Start pose sent</font></b>", pinpoint.getTimesSent() + "x", Logger.LogLevels.DEBUG);
+        logger.log("Goal x / y", String.format("%.1f / %.1f", goalX, goalY), Logger.LogLevels.DEBUG);
+        logger.log("Goal bearing (robot)", String.format("%.1f", robotBearing), Logger.LogLevels.DEBUG);
+        logger.log("Turret target from position", String.format("%.1f", turretTarget), Logger.LogLevels.DEBUG);
+        logger.log("Table RPM / hood / pitch reduction", String.format("%.0f / %.3f / %.5f", targetRPM, hoodTarget, pitchReductionFactor), Logger.LogLevels.DEBUG);
     }
 }

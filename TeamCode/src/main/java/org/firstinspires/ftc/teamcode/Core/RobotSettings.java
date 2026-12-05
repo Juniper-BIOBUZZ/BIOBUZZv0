@@ -22,7 +22,9 @@ public class RobotSettings {
     public static double CELL_X = 12.6;
 
     public static double ROBOT_HALF_LENGTH = 10.25;
+    public static double START_X = 60.5;
     public static double START_Y = 24;
+    public static double FLOWER_START_Y = 7.3;
     public static double START_HEADING = 180;
 
     public enum Alliance {
@@ -78,18 +80,25 @@ public class RobotSettings {
     }
 
     public enum StartSide {
-        NEAR,
-        FAR
+        HIVE_SIDE,
+        FLOWER_SIDE;
+
+        @Override
+        public String toString() {
+            return this == HIVE_SIDE
+                    ? "HIVE SIDE"
+                    : "FLOWER SIDE";
+        }
     }
 
     public static Alliance SELECTED_ALLIANCE = Alliance.RED;
-    public static StartSide START_SIDE = StartSide.NEAR;
+    public static StartSide START_SIDE = StartSide.HIVE_SIDE;
 
     public enum StartPos {
-        RED_AUDIENCE_WALL(Alliance.RED, StartSide.NEAR),
-        RED_FAR_WALL(Alliance.RED, StartSide.FAR),
-        BLUE_BACK_WALL(Alliance.BLUE, StartSide.NEAR),
-        BLUE_FAR_WALL(Alliance.BLUE, StartSide.FAR);
+        RED_AUDIENCE_WALL(Alliance.RED, StartSide.HIVE_SIDE),
+        RED_FAR_WALL(Alliance.RED, StartSide.FLOWER_SIDE),
+        BLUE_BACK_WALL(Alliance.BLUE, StartSide.HIVE_SIDE),
+        BLUE_FAR_WALL(Alliance.BLUE, StartSide.FLOWER_SIDE);
 
         private final Alliance alliance;
         private final StartSide startSide;
@@ -108,21 +117,23 @@ public class RobotSettings {
         }
 
         public Pose2D getPose2D() {
-            double wallX = 72 - ROBOT_HALF_LENGTH;
-
             double heading = alliance == Alliance.RED
                     ? START_HEADING
                     : AngleUnit.normalizeDegrees(START_HEADING + 180);
 
-            double y = alliance == Alliance.RED
+            double y = startSide == StartSide.HIVE_SIDE
                     ? START_Y
-                    : -START_Y;
+                    : FLOWER_START_Y;
+
+            if (alliance == Alliance.BLUE) {
+                y = -y;
+            }
 
             double x = alliance == Alliance.RED
-                    ? -wallX
-                    : wallX;
+                    ? -START_X
+                    : START_X;
 
-            if (startSide == StartSide.FAR) {
+            if (startSide == StartSide.FLOWER_SIDE) {
                 x = -x;
                 heading = AngleUnit.normalizeDegrees(heading + 180);
             }
@@ -141,18 +152,23 @@ public class RobotSettings {
                 StartSide side
         ) {
             if (alliance == Alliance.RED) {
-                return side == StartSide.FAR
+                return side == StartSide.FLOWER_SIDE
                         ? RED_FAR_WALL
                         : RED_AUDIENCE_WALL;
             }
 
-            return side == StartSide.FAR
+            return side == StartSide.FLOWER_SIDE
                     ? BLUE_FAR_WALL
                     : BLUE_BACK_WALL;
         }
 
         public static StartPos forAlliance(Alliance alliance) {
             return forAllianceAndSide(alliance, START_SIDE);
+        }
+
+        @Override
+        public String toString() {
+            return alliance + " " + startSide;
         }
     }
 
@@ -191,6 +207,7 @@ public class RobotSettings {
         }
 
         Alliance newAlliance = alliance;
+
         StartSide newSide = startPosState != null
                 ? startPosState.getSide()
                 : START_SIDE;
@@ -202,9 +219,9 @@ public class RobotSettings {
         }
 
         if (gamepad.dpad_up) {
-            newSide = StartSide.NEAR;
+            newSide = StartSide.HIVE_SIDE;
         } else if (gamepad.dpad_down) {
-            newSide = StartSide.FAR;
+            newSide = StartSide.FLOWER_SIDE;
         }
 
         StartPos newPosition = StartPos.forAllianceAndSide(

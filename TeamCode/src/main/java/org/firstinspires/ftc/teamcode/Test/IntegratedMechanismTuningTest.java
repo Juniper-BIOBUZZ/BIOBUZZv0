@@ -151,7 +151,6 @@ public class IntegratedMechanismTuningTest extends LinearOpMode {
                 boolean flywheelOn = ARM && ENABLE_FLYWHEEL;
                 boolean intakeOn = ARM && ENABLE_INTAKE;
                 boolean transferOn = ARM && ENABLE_TRANSFER;
-                // Dashboard ARM + ENABLE_GATE arm the controls; they do NOT hold the gate open.
                 boolean gateEnabled = ARM && ENABLE_GATE;
                 boolean r1 = gamepad1.right_bumper;
                 if (gateEnabled && r1 && !lastR1) {
@@ -242,8 +241,6 @@ public class IntegratedMechanismTuningTest extends LinearOpMode {
                                 && Double.isFinite(flywheelActual)
                                 && flywheelActual >= flywheelTarget - TRANSFER_RPM_TOLERANCE;
 
-                // Shooting overrides the flywheel RPM cutoff, but never ARM,
-                // ENABLE_TRANSFER, or the configured transfer target RPM.
                 boolean shootingCommand = gateHeldUp || gatePulseActive;
                 boolean transferAllowed = flywheelReadyForTransfer || shootingCommand;
 
@@ -263,14 +260,11 @@ public class IntegratedMechanismTuningTest extends LinearOpMode {
                 } else {
                     hwMap.getTransferMotor().stopMotor();
                 }
-
-                // R2: hold open at the regular up position when gate controls are enabled.
-                // R1: pulse to 0.20, then automatically return down.
                 double gateCommand = gateHeldUp
                         ? GateFSM.positionUp
                         : gatePulseActive
-                        ? GATE_PULSE_UP_POSITION
-                        : GateFSM.positionDown;
+                          ? GATE_PULSE_UP_POSITION
+                          : GateFSM.positionDown;
 
                 hwMap.getTransferServo().setPosition(gateCommand);
 
@@ -380,12 +374,12 @@ public class IntegratedMechanismTuningTest extends LinearOpMode {
                         !transferOn
                                 ? "DISABLED"
                                 : shootingCommand && !flywheelReadyForTransfer && transferTarget != 0
-                                ? "RUNNING - SHOOTING OVERRIDE"
-                                : !transferAllowed
-                                ? "PAUSED - FLYWHEEL BELOW TARGET"
-                                : transferTarget == 0
-                                ? "STOPPED - ZERO TARGET"
-                                : "RUNNING"
+                                  ? "RUNNING - SHOOTING OVERRIDE"
+                                  : !transferAllowed
+                                    ? "PAUSED - FLYWHEEL BELOW TARGET"
+                                    : transferTarget == 0
+                                      ? "STOPPED - ZERO TARGET"
+                                      : "RUNNING"
                 );
 
                 telemetry.addData("Gate controls enabled", gateEnabled);
