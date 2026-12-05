@@ -8,6 +8,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 import org.firstinspires.ftc.teamcode.Intake.IntakeFSM;
 import org.firstinspires.ftc.teamcode.Launcher.LauncherFSM;
+import org.firstinspires.ftc.teamcode.Launcher.TurretFSM;
 import org.firstinspires.ftc.teamcode.Transfer.GateFSM;
 import org.firstinspires.ftc.teamcode.Transfer.TransferFSM;
 import org.firstinspires.ftc.teamcode.Transfer.TransferMotorFSM;
@@ -51,12 +52,14 @@ public class MainTeleOp extends LinearOpMode {
                 settings.alliance
         );
         drivetrain.setFieldCentric(true);
-
         boolean manual = false;
         boolean beltEnabled = true;
 
         double manualRPM = 1500;
         double manualHood = 0.5;
+        double manualTurret = 0;
+
+        // GAMEPAD 1
 
         boolean lastCross = false;
         boolean lastSquare = false;
@@ -71,6 +74,16 @@ public class MainTeleOp extends LinearOpMode {
         boolean lastOptions = false;
         boolean lastL2 = false;
 
+        // GAMEPAD 2
+
+        boolean secondLastDpadUp = false;
+        boolean secondLastDpadRight = false;
+        boolean secondLastDpadLeft = false;
+        boolean secondLastDpadDown = false;
+        boolean secondLastTriangle = false;
+        boolean secondLastCreate = false;
+        boolean secondLastOptions = false;
+
         while (opModeInInit()) {
             pinpoint.update();
 
@@ -80,8 +93,8 @@ public class MainTeleOp extends LinearOpMode {
                     Logger.LogLevels.PRODUCTION
             );
             logger.log("Alliance", settings.alliance, Logger.LogLevels.PRODUCTION);
-            logger.log("Start pose set", pinpoint.positionSet(), Logger.LogLevels.PRODUCTION);
-            logger.log("Pinpoint status", pinpoint.getStatus(), Logger.LogLevels.PRODUCTION);
+            logger.log("Start pose set", pinpoint.positionSet() ? "<font color='green'>YES</font>" : "<font color='red'>NO</font>", Logger.LogLevels.PRODUCTION);
+            logger.log("Pinpoint status", "READY".equals(pinpoint.getStatus()) ? "<font color='green'>READY</font>" : "<font color='red'>" + pinpoint.getStatus() + "</font>", Logger.LogLevels.PRODUCTION);
             logger.log(
                     "Expected X / Y / heading",
                     String.format(
@@ -113,6 +126,9 @@ public class MainTeleOp extends LinearOpMode {
 
         try {
             while (opModeIsActive()) {
+
+                // GAMEPAD 1
+
                 boolean cross = gamepad1.a;
                 boolean square = gamepad1.x;
                 boolean triangle = gamepad1.y;
@@ -129,6 +145,21 @@ public class MainTeleOp extends LinearOpMode {
 
                 boolean create = gamepad1.back;
                 boolean options = gamepad1.start;
+
+                // GAMEPAD 2
+
+                boolean secondCross = gamepad2.a;
+                boolean secondSquare = gamepad2.x;
+                boolean secondTriangle = gamepad2.y;
+                boolean secondCircle = gamepad2.b;
+
+                boolean secondDpadRight = gamepad2.dpad_right;
+                boolean secondDpadLeft = gamepad2.dpad_left;
+                boolean secondDpadUp = gamepad2.dpad_up;
+                boolean secondDpadDown = gamepad2.dpad_down;
+
+                boolean secondCreate = gamepad2.back;
+                boolean secondOptions = gamepad2.start;
 
                 logger.updateLoggingLevel(create && !lastCreate);
 
@@ -149,6 +180,54 @@ public class MainTeleOp extends LinearOpMode {
                     beltEnabled = false;
                 }
 
+                if (secondDpadDown && !secondLastDpadDown) {
+                    if (secondTriangle) {
+                        beltEnabled = false;
+                    } else {
+                        beltEnabled = true;
+                    }
+                }
+
+                if (secondDpadUp && !secondLastDpadUp) {
+                    if (secondTriangle) {
+                        manualRPM = Math.max(0, manualRPM - 25);
+                    } else {
+                        manualRPM += 25;
+                    }
+                }
+
+                if (secondDpadLeft && !secondLastDpadLeft) {
+                    if (secondTriangle) {
+                        manualHood = Math.max(0.0, manualHood - 0.01);
+                    } else {
+                        manualHood = Math.min(1.0, manualHood + 0.01);
+                    }
+                }
+
+                if (secondDpadRight && !secondLastDpadRight) {
+                    if (secondTriangle) {
+                        manualTurret -= 5;
+                    } else {
+                        manualTurret += 5;
+                    }
+                }
+
+                    RobotSettings.StartPos relocalPos = null;
+
+                    if (secondCreate && !secondLastCreate) {
+                        relocalPos = RobotSettings.StartPos.RED_AUDIENCE_WALL;
+                    } else if (secondOptions && !secondLastOptions) {
+                        relocalPos = RobotSettings.StartPos.BLUE_BACK_WALL;
+                    }
+
+                    if (relocalPos != null) {
+                        Pose2D pose = relocalPos.getPose2D();
+                        pinpoint.setPosition(pose);
+
+                        headingOffset = AngleUnit.normalizeDegrees(allianceForward - pose.getHeading(AngleUnit.DEGREES));
+                        fieldHeading[0] = allianceForward;
+                    }
+
                 if (manual) {
                     if (dpadUp && !lastDpadUp) {
                         manualRPM += 25;
@@ -167,7 +246,7 @@ public class MainTeleOp extends LinearOpMode {
                     }
                 }
 
-                launcher.setManual(manual, manualRPM, manualHood);
+                launcher.setManual(manual, manualRPM, manualHood, manualTurret);
                 launcher.updateState();
 
                 if (r1 && !lastR1) {
@@ -178,7 +257,6 @@ public class MainTeleOp extends LinearOpMode {
                         circle && !lastCircle,
                         l1 && !lastL1
                 );
-
                 double flywheelTargetRPM = launcher.flywheelFSM.getTargetRPM();
                 double flywheelCurrentRPM = launcher.flywheelFSM.getCurrentRPM();
 
@@ -194,6 +272,7 @@ public class MainTeleOp extends LinearOpMode {
                 GateFSM.targetPosition = r2
                         ? GateFSM.positionUp
                         : GateFSM.positionDown;
+
 
                 transferFSM.updateState(false, false);
 
@@ -216,14 +295,7 @@ public class MainTeleOp extends LinearOpMode {
                     }
                 }
 
-                if (poseValid || !drivetrain.isFieldCentric()) {
-                    drivetrain.update();
-                } else {
-                    driveMap.getFrontLeftMotor().setPower(0);
-                    driveMap.getFrontRightMotor().setPower(0);
-                    driveMap.getBackLeftMotor().setPower(0);
-                    driveMap.getBackRightMotor().setPower(0);
-                }
+                drivetrain.update();
 
                 logger.log(
                         "<font color='yellow'>----------INTAKE / TRANSFER----------</font>",
@@ -243,44 +315,47 @@ public class MainTeleOp extends LinearOpMode {
 
                 String transferStatus;
                 if (!beltEnabled) {
-                    transferStatus = "STOPPED BY DRIVER";
+                    transferStatus = "<font color='red'>STOPPED BY DRIVER</font>";
                 } else if (!flywheelReadyForTransfer) {
-                    transferStatus = "PAUSED - FLYWHEEL BELOW TARGET";
+                    transferStatus = "<font color='orange'>PAUSED - FLYWHEEL BELOW TARGET</font>";
                 } else {
-                    transferStatus = "RUNNING (" + BELT_TARGET_RPM + " RPM)";
+                    transferStatus = "<font color='green'>RUNNING (" + (int) BELT_TARGET_RPM + " RPM)</font>";
                 }
 
                 logger.log("Transfer belt", transferStatus, Logger.LogLevels.PRODUCTION);
                 logger.log(
                         "Gate (R2)",
-                        r2 ? "UP" : "DOWN",
+                        r2 ? "<font color='green'>UP</font>" : "DOWN",
                         Logger.LogLevels.PRODUCTION
                 );
-                logger.log("Pinpoint drive valid", poseValid, Logger.LogLevels.PRODUCTION);
+                logger.log("Pinpoint drive valid", poseValid ? "<font color='green'>YES</font>" : "<font color='red'>NO</font>", Logger.LogLevels.PRODUCTION);
                 logger.log(
                         "FC field heading",
-                        String.format("%.1f", fieldHeading[0]),
+                        String.format("%.1f&deg;", fieldHeading[0]),
                         Logger.LogLevels.DEBUG
                 );
                 logger.log(
                         "Pinpoint X / Y / heading",
                         String.format(
-                                "%.1f / %.1f / %.1f",
+                                "%.1f in / %.1f in / %.1f&deg;",
                                 pinpoint.getX(),
                                 pinpoint.getY(),
                                 pinpoint.getHeading()
                         ),
                         Logger.LogLevels.DEBUG
                 );
-                logger.log("Flywheel enabled", launcher.isEnabled(), Logger.LogLevels.PRODUCTION);
+                logger.log("Flywheel enabled", launcher.isEnabled() ? "<font color='green'>YES</font>" : "<font color='red'>NO</font>", Logger.LogLevels.PRODUCTION);
 
                 if (manual) {
-                    logger.log("Manual RPM", manualRPM, Logger.LogLevels.PRODUCTION);
-                    logger.log("Manual hood", manualHood, Logger.LogLevels.PRODUCTION);
+                    logger.log("Manual RPM", String.format("%.0f", manualRPM), Logger.LogLevels.PRODUCTION);
+                    logger.log("Manual hood", String.format("%.2f", manualHood), Logger.LogLevels.PRODUCTION);
+                    logger.log("Manual turret", String.format("%.1f&deg;", manualTurret), Logger.LogLevels.PRODUCTION);
                 }
 
                 launcher.log();
                 logger.print();
+
+                // GAMEPAD 1
 
                 lastCross = cross;
                 lastSquare = square;
@@ -294,6 +369,17 @@ public class MainTeleOp extends LinearOpMode {
                 lastDpadUp = dpadUp;
                 lastCreate = create;
                 lastOptions = options;
+
+                // GAMEPAD 2
+
+                secondLastDpadUp = secondDpadUp;
+                secondLastDpadRight = secondDpadRight;
+                secondLastDpadLeft = secondDpadLeft;
+                secondLastDpadDown = secondDpadDown;
+                secondLastTriangle = secondTriangle;
+                secondLastCreate = secondCreate;
+                secondLastOptions = secondOptions;
+
             }
         } finally {
             driveMap.getFrontLeftMotor().setPower(0);

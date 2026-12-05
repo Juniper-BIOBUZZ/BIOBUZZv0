@@ -122,6 +122,9 @@ public class TurretFSM {
     private void checkFaults() {
         if (currentPos > MAX_ANGLE + FAULT_MARGIN || currentPos < MIN_ANGLE - FAULT_MARGIN) {
             fault(String.format("past limit at %.1f", currentPos));
+            // } else if (state == State.FAULTED) {
+            //     state = State.ALIGNING;
+            //     faultReason = "none";
         }
     }
 
@@ -161,6 +164,14 @@ public class TurretFSM {
         if (state == State.FAULTED) {
             power = 0;
             limitedBy = "fault";
+            /*
+            boolean movingTowardSafety = (currentPos >= MAX_ANGLE && power < 0)
+                    || (currentPos <= MIN_ANGLE && power > 0);
+            if (!movingTowardSafety) {
+                power = 0;
+                limitedBy = "fault";
+            }
+            */
         }
 
         return power;
@@ -197,6 +208,10 @@ public class TurretFSM {
 
     public double getTargetAngle() {
         return target;
+    }
+
+    public void setTurretManual(double turretManual) {
+        setTargetAngle(turretManual);
     }
 
     public void log() {
