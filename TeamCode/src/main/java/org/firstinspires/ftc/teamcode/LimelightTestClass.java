@@ -14,7 +14,7 @@ public class LimelightTestClass extends LinearOpMode {
 
 
     @Override
-    public void runOpMode(){
+    public void runOpMode() {
         telemetry = new MultipleTelemetry(telemetry, FtcDashboard.getInstance().getTelemetry());
         limelight3A = hardwareMap.get(Limelight3A.class, "limelight");
 
@@ -29,7 +29,7 @@ public class LimelightTestClass extends LinearOpMode {
             limelightWrapper.update();
 
             if (limelightWrapper.hasTarget()) {
-                telemetry.addData("CURRENT ID",limelightWrapper.getcurrentID());
+                telemetry.addData("CURRENT ID", limelightWrapper.getcurrentID());
                 telemetry.addData("Target Status", "Target Found (ID: %d)", limelightWrapper.getcurrentID());
 
                 telemetry.addData("Flat Line Distance", limelightWrapper.getFlatDistance());
@@ -48,3 +48,4 @@ public class LimelightTestClass extends LinearOpMode {
         }
     }
 }
+//
