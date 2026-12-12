@@ -21,9 +21,9 @@ public class LimelightWrapper {
     private int currentID = 0;
     private double flatDistance_m;
     private Telemetry telemetry;
-
-    private final int  BLUE_TARGET_ID = 44;
-    private final int  TEMP_ID = 24;
+    private double AprilTagHeight;
+    private int[]  BLUE_TARGET_ID = {38,39,40,41,42,43,44,45};
+    private int[] RED_TARGET_ID = {30,31,32,33,34,35,36,37};
 
     /*
     private final double GOAL_X_METERS = 12.6; //in inches-unconverted
@@ -60,13 +60,23 @@ public class LimelightWrapper {
             return;
         }
 
+
         LLResultTypes.FiducialResult fiducial = null;
         for (LLResultTypes.FiducialResult f : fiducials) {
-            if (f.getFiducialId() == BLUE_TARGET_ID) {
-                fiducial = f;
-                break;
+            if (LLHiveTipDetection.blueMode) {
+                if (isBlueTargetId(f.getFiducialId())) {
+                    fiducial = f;
+                    break;
+                }
+            }
+            if (LLHiveTipDetection.redMode) {
+                if (isRedTargetId(f.getFiducialId())) {
+                    fiducial = f;
+                    break;
+                }
             }
         }
+
         if (fiducial == null) {
             hasValidTarget = false;
             return;
@@ -75,26 +85,35 @@ public class LimelightWrapper {
         hasValidTarget = true;
         currentID = fiducial.getFiducialId();
 
-        x_m = fiducial.getRobotPoseTargetSpace().getPosition().x;
-        y_m = fiducial.getRobotPoseTargetSpace().getPosition().y;
-        z_m =fiducial.getRobotPoseTargetSpace().getPosition().z; // forward distance
+        x_m = fiducial.getCameraPoseTargetSpace().getPosition().x;
+        y_m = fiducial.getCameraPoseTargetSpace().getPosition().y;
+        z_m = fiducial.getCameraPoseTargetSpace().getPosition().z; // forward distance
 
+        AprilTagHeight = (z_m * Math.sin(90 - Math.atan(y_m / z_m)));
+        //April tag face is tilted-key note
+        //the sin function gets us the degree of camera to april tag relative to ground(ground=0)
+        //multiply that by z(since its all tilted) to get actual vertical height of april tag
 
-        double tagTiltRadians = Math.toRadians(30); //30 deg tilt fom horizontal
+        flatDistance_m = Math.sqrt((x_m * x_m) + (z_m * z_m));
+        //only usable for pollen detection on ground
 
-        //getting z down to ground
-        double horizontalZ = (z_m * Math.cos(tagTiltRadians)) - (y_m * Math.sin(tagTiltRadians));
-        //Now  flat distance
-        flatDistance_m = Math.hypot(x_m, horizontalZ);
+    }
 
-
-        /*
-        // Field x and y
-        fieldX = fiducial.getRobotPoseFieldSpace().getPosition().x;
-        fieldY = fiducial.getRobotPoseFieldSpace().getPosition().y;
-        flatDistance_m = Math.sqrt((fieldX*fieldX)+(fieldY*fieldY));
-
-         */
+    private boolean isBlueTargetId(int fiducialId) {
+        for (int targetId : BLUE_TARGET_ID) {
+            if (fiducialId == targetId) {
+                return true;
+            }
+        }
+        return false;
+    }
+    private boolean isRedTargetId(int fiducialId) {
+        for (int targetId : RED_TARGET_ID) {
+            if (fiducialId == targetId) {
+                return true;
+            }
+        }
+        return false;
     }
 
     //getters:
@@ -107,5 +126,5 @@ public class LimelightWrapper {
     //  public double getXField() { return fieldX; }
     //  public double getYField() { return fieldY; }
     public int getcurrentID() { return currentID; }
-    public boolean correctID(){return currentID==BLUE_TARGET_ID;}
+    public double getHeight(){return AprilTagHeight;}
 }
