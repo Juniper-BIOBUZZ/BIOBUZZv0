@@ -289,12 +289,8 @@ public class IntegratedMechanismTuningTest extends LinearOpMode {
                 telemetry.addData("MASTER ARM", ARM);
 
                 telemetry.addData(
-                        "Turret enabled / fault",
-                        turretOn + " / " + (
-                                turret.FAULTED()
-                                        ? turret.getFaultReason()
-                                        : "none"
-                        )
+                        "Turret enabled / state",
+                        turretOn + " / " + turret.getState()
                 );
 
                 telemetry.addData(
@@ -306,12 +302,8 @@ public class IntegratedMechanismTuningTest extends LinearOpMode {
                 );
 
                 telemetry.addData(
-                        "Pitch enabled / fault",
-                        pitchOn + " / " + (
-                                pitch.FAULTED()
-                                        ? pitch.getFaultReason()
-                                        : "none"
-                        )
+                        "Pitch enabled / state",
+                        pitchOn + " / " + pitch.getState()
                 );
 
                 telemetry.addData(

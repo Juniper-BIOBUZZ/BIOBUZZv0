@@ -14,15 +14,9 @@ import org.firstinspires.ftc.teamcode.Core.RobotSettings;
 @Config
 public class PositionFSM {
 
-    public enum State {
-        IN_RANGE,
-        OUT_OF_RANGE
-    }
-
     public static double TURRET_X = 0;
     public static double TURRET_Y = 0;
     public static double TURRET_TRIM = 0;
-    public static double OUT_OF_RANGE_TOLERANCE = 5;
 
     public static int RECOVERY_READS = 2;
     public static double MAX_ROBOT_SPEED = 100;
@@ -30,12 +24,10 @@ public class PositionFSM {
     public static double POSITION_SLACK = 3;
     public static double HEADING_SLACK = 12;
 
-
     public static final double[] DISTANCES = {38.5, 42.5, 46.0, 51.25, 55.0, 58.5};
     public static final double[] RPMS = {1550, 1600, 1600, 1660, 1750, 1675};
     public static final double[] HOOD_POSITIONS = {0.35, 0.46, 0.48, 0.54, 0.67, 0.67};
     public static final double[] PITCH_REDUCTION_FACTORS = {0.0017, 0.0018, 0.0011, 0.0009, 0.0013, 0.0010};
-
 
     private final Pinpoint pinpoint;
     private final Logger logger;
@@ -46,8 +38,6 @@ public class PositionFSM {
     private InterpLUT rpmMap;
     private InterpLUT hoodMap;
     private InterpLUT pitchReductionMap;
-
-    private State state = State.IN_RANGE;
 
     private double goalX = 0;
     private double goalY = 0;
@@ -87,7 +77,6 @@ public class PositionFSM {
         cell = settings.startPosState.getSide() == RobotSettings.StartSide.FLOWER_SIDE
                 ? alliance.startUpCell().other()
                 : alliance.startUpCell();
-
 
         buildMaps();
     }
@@ -250,7 +239,6 @@ public class PositionFSM {
 
         if (t >= lo && t <= hi) {
             turretTarget = t;
-            state = State.IN_RANGE;
             usingBackEnd = (hi - t) < (t - lo);
         } else {
             double toBack = Math.abs(wrap180(t - hi));
@@ -261,12 +249,6 @@ public class PositionFSM {
             }
 
             turretTarget = usingBackEnd ? hi : lo;
-
-            double miss = usingBackEnd ? toBack : toRight;
-
-            state = miss > OUT_OF_RANGE_TOLERANCE
-                    ? State.OUT_OF_RANGE
-                    : State.IN_RANGE;
         }
 
         firstUpdate = false;
@@ -285,10 +267,7 @@ public class PositionFSM {
         pitchReductionFactor = pitchReductionMap.get(d);
 
         trackingValid = true;
-
-        trackingStatus = state == State.OUT_OF_RANGE
-                ? "OUT OF RANGE - TURN ROBOT"
-                : "TRACKING";
+        trackingStatus = "TRACKING";
     }
 
     private void rejectPose(String reason) {
@@ -349,10 +328,6 @@ public class PositionFSM {
         return cell;
     }
 
-    public boolean OUT_OF_RANGE() {
-        return !trackingValid || state == State.OUT_OF_RANGE;
-    }
-
     public double getDistance() {
         return distance;
     }
@@ -382,11 +357,7 @@ public class PositionFSM {
 
         logger.log(
                 "Position state",
-                !trackingValid
-                        ? "<font color='red'>" + trackingStatus + "</font>"
-                        : state == State.OUT_OF_RANGE
-                          ? "<font color='orange'>OUT OF RANGE, turn the robot</font>"
-                          : "in range",
+                trackingValid ? "TRACKING" : "<font color='red'>" + trackingStatus + "</font>",
                 Logger.LogLevels.PRODUCTION
         );
 

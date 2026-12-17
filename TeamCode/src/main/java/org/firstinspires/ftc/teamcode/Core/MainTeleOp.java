@@ -255,7 +255,7 @@ public class MainTeleOp extends LinearOpMode {
                 }
 
                 launcher.setManual(manual, manualRPM, manualHood, manualTurret);
-                launcher.updateState();
+                launcher.update();
 
                 if (r1 && !lastR1) {
                     launcher.shotStarted();

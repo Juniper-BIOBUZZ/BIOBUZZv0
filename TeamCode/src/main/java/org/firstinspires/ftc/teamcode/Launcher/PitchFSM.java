@@ -10,19 +10,19 @@ import org.firstinspires.ftc.teamcode.Core.Logger;
 public class PitchFSM {
 
     public enum State {
-        ALIGNING,
-        ALIGNED,
-        FAULTED
+        MOVING_TO_POS,
+        AT_POS
     }
 
     public static boolean INVERT_POSITION = false;
     public static boolean INVERT_ENCODER = false;
     public static double ENCODER_OFFSET = 0.0;
+    public static double POS_TOLERANCE = 5.0;
 
     private final AxonServoModeWrapper pitchServo;
     private final Logger logger;
 
-    private State state = State.ALIGNED;
+    private State state = State.MOVING_TO_POS;
     private double targetPosition = 0.0;
 
     public PitchFSM(HWMap hwMap, Logger logger) {
@@ -45,19 +45,20 @@ public class PitchFSM {
         pitchServo.setPosition(targetPosition);
         pitchServo.readPos();
 
-        state = State.ALIGNED;
+        double currentPosition = pitchServo.getPosition();
+        if (Math.abs(currentPosition - targetPosition) <= POS_TOLERANCE) {
+            state = State.AT_POS;
+        } else {
+            state = State.MOVING_TO_POS;
+        }
+    }
+
+    public State getState() {
+        return state;
     }
 
     public boolean ALIGNED() {
-        return state == State.ALIGNED;
-    }
-
-    public boolean FAULTED() {
-        return state == State.FAULTED;
-    }
-
-    public String getFaultReason() {
-        return "none";
+        return state == State.AT_POS;
     }
 
     public double getTargetPosition() {
