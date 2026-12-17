@@ -34,7 +34,7 @@ public class LLHiveTipDetection extends LinearOpMode {
             double x = Math.abs(-1.28-limelightWrapper.getHeight());
             //gets difference
             //checks if in range for being untipped or not
-            highRange = (x <= 0.30);
+            highRange = (x <= 0.31);
 
             if (gamepad1.cross){
                 blueMode = true;
