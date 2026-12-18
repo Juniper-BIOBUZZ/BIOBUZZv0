@@ -64,7 +64,7 @@ public class Drivetrain {
         backLeftMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         backRightMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
 
-        driverHeading = -90;
+        driverHeading = alliance == RobotSettings.Alliance.BLUE ? 90 : -90;
 
         fieldCentric = heading != null;
     }

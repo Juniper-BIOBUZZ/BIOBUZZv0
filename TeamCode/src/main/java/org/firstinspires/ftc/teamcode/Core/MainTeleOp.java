@@ -40,7 +40,7 @@ public class MainTeleOp extends LinearOpMode {
         TransferFSM transferFSM = new TransferFSM(intakeTransferMap, telemetry);
         IntakeFSM intakeFSM = new IntakeFSM(intakeTransferMap, telemetry, transferFSM);
 
-        double allianceForward = -90;
+        double allianceForward = settings.alliance == RobotSettings.Alliance.BLUE ? 90 : -90;
         final double[] fieldHeading = {start.getHeading(AngleUnit.DEGREES)};
         double headingOffset = 0;
 

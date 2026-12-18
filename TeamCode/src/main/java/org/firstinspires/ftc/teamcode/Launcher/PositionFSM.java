@@ -23,6 +23,7 @@ public class PositionFSM {
     public static double TURRET_Y = 0;
     public static double TURRET_TRIM = 0;
     public static double OUT_OF_RANGE_TOLERANCE = 5;
+    public static double CELL_SWITCH_MARGIN_IN = 2.0;
 
     public static int RECOVERY_READS = 2;
     public static double MAX_ROBOT_SPEED = 100;
@@ -40,6 +41,7 @@ public class PositionFSM {
     private final RobotSettings.Alliance alliance;
 
     private RobotSettings.Cell cell;
+    private RobotSettings.Cell lastFieldHalf;
 
     private InterpLUT rpmMap;
     private InterpLUT hoodMap;
@@ -214,6 +216,22 @@ public class PositionFSM {
         double turretY = y
                 + TURRET_X * Math.sin(heading)
                 + TURRET_Y * Math.cos(heading);
+
+        // Switch only when the robot enters the opposite field half.
+        // Preserve manual cell selection until the next crossing.
+        double margin = Math.max(0.0, CELL_SWITCH_MARGIN_IN);
+        RobotSettings.Cell newHalf = lastFieldHalf;
+
+        if (x < -margin) {
+            newHalf = RobotSettings.Cell.AUDIENCE_SIDE;
+        } else if (x > margin) {
+            newHalf = RobotSettings.Cell.FAR_SIDE;
+        }
+
+        if (newHalf != null && newHalf != lastFieldHalf) {
+            cell = newHalf;
+            lastFieldHalf = newHalf;
+        }
 
         Pose2D goal = alliance.getCell(cell);
 
