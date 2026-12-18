@@ -30,12 +30,10 @@ public class PositionFSM {
     public static double POSITION_SLACK = 3;
     public static double HEADING_SLACK = 12;
 
-
-    public static final double[] DISTANCES = {38.5, 42.5, 46.0, 51.25, 55.0, 58.5};
-    public static final double[] RPMS = {1550, 1600, 1600, 1660, 1750, 1675};
-    public static final double[] HOOD_POSITIONS = {0.35, 0.46, 0.48, 0.54, 0.67, 0.67};
-    public static final double[] PITCH_REDUCTION_FACTORS = {0.0017, 0.0018, 0.0011, 0.0009, 0.0013, 0.0010};
-
+    public static final double[] DISTANCES = {38.5, 42.0, 43.0, 46.0, 51.25, 55.0, 58.5};
+    public static final double[] RPMS = {1550, 1500, 1450, 1600, 1660, 1750, 1675};
+    public static final double[] HOOD_POSITIONS = {0.35, 0.36, 0.25, 0.50, 0.54, 0.67, 0.67};
+    public static final double[] PITCH_REDUCTION_FACTORS = {0.00170, 0.00170, 0.00170, 0.00095, 0.00090, 0.00130, 0.00100};
 
     private final Pinpoint pinpoint;
     private final Logger logger;
@@ -84,10 +82,7 @@ public class PositionFSM {
         this.pinpoint = pinpoint;
         this.logger = logger;
         alliance = settings.alliance;
-        cell = settings.startPosState.getSide() == RobotSettings.StartSide.FLOWER_SIDE
-                ? alliance.startUpCell().other()
-                : alliance.startUpCell();
-
+        cell = alliance.startUpCell();
 
         buildMaps();
     }
@@ -152,11 +147,9 @@ public class PositionFSM {
 
         if (!Double.isFinite(x)
                 || !Double.isFinite(y)
-                || !Double.isFinite(headingDeg)
-                || Math.abs(x) > 72
-                || Math.abs(y) > 72) {
+                || !Double.isFinite(headingDeg)) {
 
-            rejectPose("INVALID POSE");
+            rejectPose("NON-FINITE POSE");
             return;
         }
 
@@ -374,40 +367,12 @@ public class PositionFSM {
     }
 
     public void log() {
-        logger.log(
-                "<font color='yellow'>----------POSITION----------</font>",
-                "",
-                Logger.LogLevels.PRODUCTION
-        );
-
-        logger.log(
-                "Position state",
-                !trackingValid
-                        ? "<font color='red'>" + trackingStatus + "</font>"
-                        : state == State.OUT_OF_RANGE
-                          ? "<font color='orange'>OUT OF RANGE, turn the robot</font>"
-                          : "in range",
-                Logger.LogLevels.PRODUCTION
-        );
-
-        logger.log(
-                "Aiming at",
-                alliance + " " + cell + " cell",
-                Logger.LogLevels.PRODUCTION
-        );
+        logger.log("<font color='yellow'>----------POSITION----------</font>", "", Logger.LogLevels.PRODUCTION);
+        logger.log("Position state", !trackingValid ? "<font color='red'>" + trackingStatus + "</font>" : state == State.OUT_OF_RANGE ? "<font color='orange'>OUT OF RANGE, turn the robot</font>" : "in range", Logger.LogLevels.PRODUCTION);
+        logger.log("Aiming at", alliance + " " + cell + " cell", Logger.LogLevels.PRODUCTION);
 
         if (pinpoint.getJumpCount() > 0) {
-            logger.log(
-                    "<b><font color='red'>PINPOINT JUMPED</font></b>",
-                    pinpoint.getJumpCount()
-                            + "x, last "
-                            + pinpoint.getLastJump()
-                            + (trackingValid
-                            ? ", tracking valid"
-                            : ", " + trackingStatus),
-                    Logger.LogLevels.PRODUCTION
-            );
-        }
+            logger.log("<b><font color='red'>PINPOINT JUMPED</font></b>", pinpoint.getJumpCount() + "x, last " + pinpoint.getLastJump() + (trackingValid ? ", tracking valid" : ", " + trackingStatus), Logger.LogLevels.PRODUCTION);}
         logger.log("Goal distance", String.format("%.1f in", distance), Logger.LogLevels.PRODUCTION);
         logger.log("<b><font color='purple'>Pinpoint X</font></b>", String.format("%.1f", pinpoint.getX()), Logger.LogLevels.DEBUG);
         logger.log("<b><font color='purple'>Pinpoint Y</font></b>", String.format("%.1f", pinpoint.getY()), Logger.LogLevels.DEBUG);
@@ -417,6 +382,7 @@ public class PositionFSM {
         logger.log("Goal x / y", String.format("%.1f / %.1f", goalX, goalY), Logger.LogLevels.DEBUG);
         logger.log("Goal bearing (robot)", String.format("%.1f", robotBearing), Logger.LogLevels.DEBUG);
         logger.log("Turret target from position", String.format("%.1f", turretTarget), Logger.LogLevels.DEBUG);
-        logger.log("Table RPM / hood / pitch reduction", String.format("%.0f / %.3f / %.5f", targetRPM, hoodTarget, pitchReductionFactor), Logger.LogLevels.DEBUG);
+        logger.log("Table RPM / hood / pitch reduction", String.format("%.0f / %.3f / %.5f", targetRPM, hoodTarget, pitchReductionFactor), Logger.LogLevels.DEBUG
+        );
     }
 }

@@ -112,13 +112,7 @@ public class Drivetrain {
         backRightMotor.setPower(
                 (forward + strafe - turn) / denominator);
 
-        telemetry.addData("Drive mode", fieldCentric ? "Field Centric" : "Robot Centric");
-        telemetry.addData("Robot forward", forward);
-        telemetry.addData("Robot strafe", strafe);
-        telemetry.addData("FLM", frontLeftMotor.getPower());
-        telemetry.addData("FRM", frontRightMotor.getPower());
-        telemetry.addData("BLM", backLeftMotor.getPower());
-        telemetry.addData("BRM", backRightMotor.getPower());
+
     }
 
     public void resetForward() {
