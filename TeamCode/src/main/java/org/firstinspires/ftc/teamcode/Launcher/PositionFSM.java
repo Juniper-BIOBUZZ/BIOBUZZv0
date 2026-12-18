@@ -2,7 +2,6 @@ package org.firstinspires.ftc.teamcode.Launcher;
 
 import com.acmerobotics.dashboard.config.Config;
 import com.arcrobotics.ftclib.util.InterpLUT;
-import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
@@ -24,12 +23,6 @@ public class PositionFSM {
     public static double TURRET_TRIM = 0;
     public static double OUT_OF_RANGE_TOLERANCE = 5;
     public static double CELL_SWITCH_MARGIN_IN = 2.0;
-
-    public static int RECOVERY_READS = 2;
-    public static double MAX_ROBOT_SPEED = 100;
-    public static double MAX_TURN_SPEED = 720;
-    public static double POSITION_SLACK = 3;
-    public static double HEADING_SLACK = 12;
 
     public static final double[] DISTANCES = {38.5, 42.0, 43.0, 46.0, 51.25, 55.0, 58.5};
     public static final double[] RPMS = {1550, 1500, 1450, 1600, 1660, 1750, 1675};
@@ -62,21 +55,6 @@ public class PositionFSM {
     private boolean firstUpdate = true;
 
     private boolean trackingValid = false;
-    private boolean hasTrustedPose = false;
-    private boolean recovering = false;
-
-    private int recoveryGoodReads = 0;
-
-    private double trustedX;
-    private double trustedY;
-    private double trustedHeading;
-
-    private double recoveryX;
-    private double recoveryY;
-    private double recoveryHeading;
-
-    private final ElapsedTime sinceTrustedPose = new ElapsedTime();
-    private final ElapsedTime sinceRecoveryRead = new ElapsedTime();
 
     private String trackingStatus = "WAITING FOR START POSE";
 
@@ -126,86 +104,20 @@ public class PositionFSM {
     public void updateState() {
         trackingValid = false;
 
-        try {
-            pinpoint.update();
-        } catch (RuntimeException e) {
-            rejectPose("PINPOINT READ FAILED");
-            return;
-        }
+        pinpoint.update();
 
         if (!pinpoint.positionSet()) {
             trackingStatus = "WAITING FOR START POSE";
             return;
         }
-
-        if (!"READY".equals(pinpoint.getStatus())) {
-            rejectPose("PINPOINT " + pinpoint.getStatus());
+        if (!pinpoint.isPoseValid()) {
+            trackingStatus = "PINPOINT " + pinpoint.getStatus();
             return;
         }
 
         double x = pinpoint.getX();
         double y = pinpoint.getY();
-        double headingDeg = pinpoint.getHeading();
-
-        if (!Double.isFinite(x)
-                || !Double.isFinite(y)
-                || !Double.isFinite(headingDeg)) {
-
-            rejectPose("NON-FINITE POSE");
-            return;
-        }
-
-        headingDeg = wrap180(headingDeg);
-
-        if (hasTrustedPose && !plausible(
-                x,
-                y,
-                headingDeg,
-                trustedX,
-                trustedY,
-                trustedHeading,
-                sinceTrustedPose.seconds())) {
-
-            rejectPose("POSE JUMP REJECTED");
-            return;
-        }
-
-        if (recovering) {
-            if (recoveryGoodReads > 0 && !plausible(
-                    x,
-                    y,
-                    headingDeg,
-                    recoveryX,
-                    recoveryY,
-                    recoveryHeading,
-                    sinceRecoveryRead.seconds())) {
-
-                rejectPose("INCONSISTENT RECOVERY POSE");
-                return;
-            }
-
-            recoveryX = x;
-            recoveryY = y;
-            recoveryHeading = headingDeg;
-            recoveryGoodReads++;
-
-            sinceRecoveryRead.reset();
-
-            if (recoveryGoodReads < Math.max(1, RECOVERY_READS)) {
-                trackingStatus = "VERIFYING RECOVERY";
-                return;
-            }
-        }
-
-        trustedX = x;
-        trustedY = y;
-        trustedHeading = headingDeg;
-
-        hasTrustedPose = true;
-        recovering = false;
-        recoveryGoodReads = 0;
-
-        sinceTrustedPose.reset();
+        double headingDeg = wrap180(pinpoint.getHeading());
 
         double heading = Math.toRadians(headingDeg);
 
@@ -216,9 +128,6 @@ public class PositionFSM {
         double turretY = y
                 + TURRET_X * Math.sin(heading)
                 + TURRET_Y * Math.cos(heading);
-
-        // Switch only when the robot enters the opposite field half.
-        // Preserve manual cell selection until the next crossing.
         double margin = Math.max(0.0, CELL_SWITCH_MARGIN_IN);
         RobotSettings.Cell newHalf = lastFieldHalf;
 
@@ -302,30 +211,6 @@ public class PositionFSM {
                 : "TRACKING";
     }
 
-    private void rejectPose(String reason) {
-        recovering = true;
-        recoveryGoodReads = 0;
-        trackingStatus = reason + " - WAITING FOR GOOD POSE";
-    }
-
-    private boolean plausible(
-            double x,
-            double y,
-            double heading,
-            double oldX,
-            double oldY,
-            double oldHeading,
-            double dt) {
-
-        dt = Math.max(0, dt);
-
-        double maxDistance = POSITION_SLACK + MAX_ROBOT_SPEED * dt;
-        double maxTurn = HEADING_SLACK + MAX_TURN_SPEED * dt;
-
-        return Math.hypot(x - oldX, y - oldY) <= maxDistance
-                && Math.abs(wrap180(heading - oldHeading)) <= maxTurn;
-    }
-
     private static double wrap180(double angle) {
         angle %= 360.0;
 
@@ -390,7 +275,9 @@ public class PositionFSM {
         logger.log("Aiming at", alliance + " " + cell + " cell", Logger.LogLevels.PRODUCTION);
 
         if (pinpoint.getJumpCount() > 0) {
-            logger.log("<b><font color='red'>PINPOINT JUMPED</font></b>", pinpoint.getJumpCount() + "x, last " + pinpoint.getLastJump() + (trackingValid ? ", tracking valid" : ", " + trackingStatus), Logger.LogLevels.PRODUCTION);}
+            logger.log("<b><font color='red'>PINPOINT JUMPED</font></b>", pinpoint.getJumpCount() + "x, last " + pinpoint.getLastJump() + (trackingValid ? ", tracking valid" : ", " + trackingStatus), Logger.LogLevels.PRODUCTION);
+        }
+
         logger.log("Goal distance", String.format("%.1f in", distance), Logger.LogLevels.PRODUCTION);
         logger.log("<b><font color='purple'>Pinpoint X</font></b>", String.format("%.1f", pinpoint.getX()), Logger.LogLevels.DEBUG);
         logger.log("<b><font color='purple'>Pinpoint Y</font></b>", String.format("%.1f", pinpoint.getY()), Logger.LogLevels.DEBUG);

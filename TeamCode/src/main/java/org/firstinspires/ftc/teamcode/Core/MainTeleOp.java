@@ -28,7 +28,7 @@ public class MainTeleOp extends LinearOpMode {
 
         Pose2D start = RobotSettings.StartPos.forAlliance(settings.alliance).getPose2D();
 
-        Pinpoint pinpoint = new Pinpoint(driveMap);
+        Pinpoint pinpoint = new Pinpoint(driveMap, hardwareMap);
         pinpoint.setPosition(start);
 
         LauncherFSM launcher = new LauncherFSM(hwMap, pinpoint, settings, logger);
@@ -283,11 +283,7 @@ public class MainTeleOp extends LinearOpMode {
 
                 transferFSM.updateState(false, false);
 
-                boolean poseValid = pinpoint.positionSet()
-                        && "READY".equals(pinpoint.getStatus())
-                        && Double.isFinite(pinpoint.getHeading())
-                        && Double.isFinite(pinpoint.getX())
-                        && Double.isFinite(pinpoint.getY());
+                boolean poseValid = pinpoint.isPoseValid();
 
                 if (poseValid) {
                     fieldHeading[0] = AngleUnit.normalizeDegrees(

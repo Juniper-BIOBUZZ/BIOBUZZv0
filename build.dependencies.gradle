@@ -6,6 +6,7 @@ repositories {
     // maven { url 'https://repo.huaweicloud.com/repository/maven/' } // Huawei mirror
     // maven { url 'https://mirrors.cloud.tencent.com/nexus/repository/maven-public/' } // Tencent mirror
     maven { url = 'https://maven.brott.dev/' }
+    maven { url 'https://repo.dairy.foundation/releases/' }
 }
 
 dependencies {
@@ -27,5 +28,6 @@ dependencies {
     testImplementation 'org.junit.vintage:junit-vintage-engine:5.10.0'
     // Mockito for mocking
     testImplementation 'org.mockito:mockito-core:5.10.0'
+    implementation 'com.pedropathing:revhub:3.0.2'
 }
 

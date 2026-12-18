@@ -22,7 +22,7 @@ public class TurretFSM {
     public static boolean INVERT_MOTOR = false;
 
     public static double P = 0.015, I = 0, D = 0.0007, F = 0.15;
-    public static double TOLERANCE = 1.5;
+    public static double TOLERANCE = 1;
     public static double STOPPED_SPEED = 20;
     public static double POWER_CAP = 0.4;
 
