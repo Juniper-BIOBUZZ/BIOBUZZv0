@@ -22,17 +22,23 @@ public class TurretFSM {
     public static boolean INVERT_MOTOR = false;
 
     public static double P = 0.015, I = 0, D = 0.0007, F = 0.15;
-    public static double TOLERANCE = 2;
+    public static double TOLERANCE = 1;
     public static double STOPPED_SPEED = 20;
     public static double POWER_CAP = 0.4;
 
     public static double MAX_ANGLE = 0;
     public static double MIN_ANGLE = -265;
-    public static double TARGET_MARGIN = 3;
+    public static double TARGET_MARGIN = 4;
     public static double FAULT_MARGIN = 7;
     public static double SLOW_ZONE = 55;
     public static double MIN_SLOW_POWER = 0.1;
     public static double LOOKAHEAD_S = 0.1;
+    public static double TARGET_LEAD_S = 0.06;
+    public static double MAX_TARGET_LEAD_DEG = 3.0;
+
+    public static double CHECK_POWER = 0.3;
+    public static int STUCK_LOOPS = 3;
+    private static final double STALL_RETRY_S = 0.25;
 
     public static double POWER_SLEW = 4.0;
     private static final double MAX_SLEW_DT = 0.05;
@@ -41,11 +47,16 @@ public class TurretFSM {
     private final Logger logger;
     private final PIDController pid;
     private final ElapsedTime loopTimer = new ElapsedTime();
+    private final ElapsedTime stallTimer = new ElapsedTime();
 
     private State state = State.ALIGNING;
     private double target = 0;
     private double currentPos = 0, velocity = 0, predictedPos = 0;
-    private double lastPower = 0;
+    private double lastPower = 0, lastTicks = 0;
+    private double previousTarget = Double.NaN;
+    private double targetRate = 0;
+    private int stuckCount = 0;
+    private boolean stallPause = false;
     private String faultReason = "none";
     private String limitedBy = "none";
 
@@ -56,6 +67,7 @@ public class TurretFSM {
         turretMotor = new MotorWrapper(hwMap.getTurretMotor(), false, gearRatio, false);
         turretMotor.resetEncoder();
         turretMotor.set(0);
+        lastTicks = turretMotor.readandGetPosTicks();
         pid = new PIDController(P, I, D);
         loopTimer.reset();
     }
@@ -86,23 +98,70 @@ public class TurretFSM {
         velocity = turretMotor.getVelocity() / turretMotor.getTicksPerRev() * 360.0 * gearRatio;
         predictedPos = currentPos + velocity * LOOKAHEAD_S;
 
-        checkFaults();
-
-        if (!trackingValid) {
+        if (!Double.isFinite(currentPos) || !Double.isFinite(velocity)) {
             turretMotor.set(0);
             lastPower = 0;
+            previousTarget = Double.NaN;
+            targetRate = 0;
             pid.reset();
-            limitedBy = "tracking lost";
-            if (state != State.FAULTED) state = State.ALIGNING;
+            state = State.FAULTED;
+            faultReason = "invalid encoder reading";
+            limitedBy = "encoder fault";
             return;
         }
 
-        double error = target - currentPos;
+        if (state == State.FAULTED) {
+            state = State.ALIGNING;
+            faultReason = "none";
+            pid.reset();
+        }
+
+        if (!trackingValid) {
+            previousTarget = Double.NaN;
+            targetRate = 0;
+            turretMotor.set(0);
+            lastPower = 0;
+            stuckCount = 0;
+            stallPause = false;
+            pid.reset();
+            limitedBy = "tracking lost";
+            state = State.ALIGNING;
+            return;
+        }
+
+        if (pauseForStall()) {
+            turretMotor.set(0);
+            lastPower = 0;
+            previousTarget = Double.NaN;
+            targetRate = 0;
+            state = State.ALIGNING;
+            limitedBy = "stall retry";
+            return;
+        }
+
+        double lead = 0;
+        if (Double.isFinite(previousTarget) && dt >= 0.002 && dt <= 0.1) {
+            double change = target - previousTarget;
+            if (Math.abs(change) <= 20) {
+                double measuredRate = Range.clip(change / dt, -360, 360);
+                targetRate += 0.25 * (measuredRate - targetRate);
+                lead = Range.clip(targetRate * TARGET_LEAD_S,
+                        -MAX_TARGET_LEAD_DEG, MAX_TARGET_LEAD_DEG);
+            } else {
+                targetRate = 0;
+            }
+        } else {
+            targetRate = 0;
+        }
+        previousTarget = target;
+
+        double aimingTarget = Range.clip(target + lead, minTarget(), maxTarget());
+        double error = aimingTarget - currentPos;
         boolean stopped = Math.abs(velocity) < STOPPED_SPEED;
 
         pid.setPID(P, I, D);
         pid.setTolerance(TOLERANCE);
-        double requested = pid.calculate(currentPos, target);
+        double requested = pid.calculate(currentPos, aimingTarget);
         if (Math.abs(error) < TOLERANCE && stopped) {
             requested = 0;
         } else if (Math.abs(error) >= TOLERANCE && stopped) {
@@ -113,16 +172,40 @@ public class TurretFSM {
         turretMotor.set(power);
         lastPower = power;
 
-        if (state == State.FAULTED) {
-            return;
-        }
-        state = (Math.abs(error) < TOLERANCE && stopped) ? State.ALIGNED : State.ALIGNING;
+        state = (Math.abs(target - currentPos) < TOLERANCE
+                && Math.abs(lead) < TOLERANCE && stopped)
+                ? State.ALIGNED : State.ALIGNING;
     }
 
-    private void checkFaults() {
-        if (currentPos > MAX_ANGLE + FAULT_MARGIN || currentPos < MIN_ANGLE - FAULT_MARGIN) {
-            fault(String.format("past limit at %.1f", currentPos));
+    private boolean pauseForStall() {
+        double ticks = turretMotor.readandGetPosTicks();
+
+        if (stallPause) {
+            lastTicks = ticks;
+            if (stallTimer.seconds() < STALL_RETRY_S) {
+                return true;
+            }
+            stallPause = false;
+            stuckCount = 0;
+            pid.reset();
+            return false;
         }
+
+        if (Math.abs(lastPower) >= CHECK_POWER && ticks == lastTicks) {
+            stuckCount++;
+            if (stuckCount >= STUCK_LOOPS) {
+                stallPause = true;
+                stallTimer.reset();
+                stuckCount = 0;
+                lastTicks = ticks;
+                return true;
+            }
+        } else {
+            stuckCount = 0;
+        }
+
+        lastTicks = ticks;
+        return false;
     }
 
     private double applyHardstops(double requested, double dt) {
@@ -133,7 +216,6 @@ public class TurretFSM {
         double maxMagnitude = (Math.signum(power) == Math.signum(lastPower))
                 ? Math.abs(lastPower) + step
                 : step;
-
         if (Math.abs(power) > maxMagnitude) {
             power = Math.signum(power) * maxMagnitude;
             limitedBy = "slew";
@@ -142,7 +224,6 @@ public class TurretFSM {
         double cap = POWER_CAP;
         if (power > 0) cap = zoneCap(MAX_ANGLE - predictedPos);
         if (power < 0) cap = zoneCap(predictedPos - MIN_ANGLE);
-
         if (Math.abs(power) > cap) {
             power = Math.signum(power) * cap;
             limitedBy = "slow zone";
@@ -152,14 +233,9 @@ public class TurretFSM {
             power = 0;
             limitedBy = "back limit";
         }
-
         if (power < 0 && (predictedPos <= MIN_ANGLE || currentPos <= MIN_ANGLE)) {
             power = 0;
             limitedBy = "right limit";
-        }
-
-        if (state == State.FAULTED) {
-            limitedBy = "fault";
         }
 
         return power;
@@ -169,13 +245,6 @@ public class TurretFSM {
         if (distToLimit <= 0) return 0;
         if (distToLimit >= SLOW_ZONE) return POWER_CAP;
         return MIN_SLOW_POWER + (POWER_CAP - MIN_SLOW_POWER) * (distToLimit / SLOW_ZONE);
-    }
-
-    private void fault(String reason) {
-        if (state != State.FAULTED) {
-            state = State.FAULTED;
-            faultReason = reason;
-        }
     }
 
     public boolean ALIGNED() {
@@ -204,7 +273,6 @@ public class TurretFSM {
         logger.log("Turret target angle", String.format("%.1f", target), Logger.LogLevels.PRODUCTION);
         logger.log("Turret current angle", String.format("%.1f", currentPos), Logger.LogLevels.PRODUCTION);
         logger.log("Turret velocity", String.format("%.1f", velocity), Logger.LogLevels.DEBUG);
-        logger.log("Turret ACTUAL motor power", String.format("%.2f", turretMotor.get()), Logger.LogLevels.DEBUG);
         logger.log("Turret power", String.format("%.2f", lastPower), Logger.LogLevels.DEBUG);
         logger.log("Turret limited by", limitedBy, Logger.LogLevels.DEBUG);
     }
