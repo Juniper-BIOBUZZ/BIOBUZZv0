@@ -6,9 +6,12 @@ repositories {
     // maven { url 'https://repo.huaweicloud.com/repository/maven/' } // Huawei mirror
     // maven { url 'https://mirrors.cloud.tencent.com/nexus/repository/maven-public/' } // Tencent mirror
     maven { url = 'https://maven.brott.dev/' }
+    maven { url = 'https://repo.dairy.foundation/releases/'}
 }
 
 dependencies {
+    implementation 'com.pedropathing:revhub:3.0.2'
+    implementation 'com.pedropathing:tuning:1.0.0'
     implementation 'com.acmerobotics.dashboard:dashboard:0.6.0'
     implementation 'org.firstinspires.ftc:Inspection:11.2.1'
     implementation 'org.firstinspires.ftc:Blocks:11.2.1'

@@ -37,16 +37,10 @@ public class Pinpoint {
     public double x;
     public double y;
     public double heading;
+
+    // -147.088mm = -5.79in, 38.9mm = 1.53in
     public static double Xoffset = -147.088;
     public static double YOffset = 38.9;
-
-
-/*    Pose convertedPose = new Pose(
-            y + 72,
-            72 - x,
-
-            heading - Math.PI / 2
-    );*/
 
 
     public Pinpoint(MechanumHardwareMap mechanumHardwareMap) {
@@ -103,7 +97,7 @@ public class Pinpoint {
             double turned = Math.abs(AngleUnit.normalizeDegrees(newHeading - heading));
             if (moved > JUMP_DISTANCE || turned > JUMP_HEADING) {
                 jumpCount++;
-                lastJump = String.format("%.1f, %.1f, %.0f -&gt; %.1f, %.1f, %.0f at %.1f s after init, status %s",
+                lastJump = String.format("%.1f, %.1f, %.0f -> %.1f, %.1f, %.0f at %.1f s after init, status %s",
                         x, y, heading, newX, newY, newHeading, sinceInit.seconds(), odo.getDeviceStatus());
             }
         }
@@ -163,45 +157,4 @@ public class Pinpoint {
     public void resetIMU() {
         odo.setPosition(new Pose2D(DistanceUnit.INCH, 141.5, 0, AngleUnit.DEGREES, 0));
     }
-
-    // NEW COORDINATE SYSTEM
-
-    // public double x;
-    // public double y;
-    // public double heading;
-    // Pose convertedPose;
-
-    // public Pinpoint(HWMap hwMap) {
-    //     odo = hwMap.getOdo();
-    //     odo.setOffsets(Xoffset, YOffset, DistanceUnit.MM);
-    //     odo.setEncoderResolution(GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
-    //     odo.setEncoderDirections(GoBildaPinpointDriver.EncoderDirection.FORWARD, GoBildaPinpointDriver.EncoderDirection.FORWARD);
-    //     robotSettings = RobotSettings.load();
-    //
-    //     // Initialize position values after odo is set up
-    //     pos = odo.getPosition();
-    //     x = pos.getX(DistanceUnit.INCH);
-    //     y = pos.getY(DistanceUnit.INCH);
-    //     heading = pos.getHeading(AngleUnit.RADIANS);
-    //     convertedPose = new Pose(
-    //             y + 72,
-    //             72 - x,
-    //             heading - Math.PI / 2
-    //     );
-    // }
-
-    // public void update() {
-    //     odo.update();
-    //     pos = odo.getPosition();
-    //     x = pos.getX(DistanceUnit.INCH);
-    //     y = pos.getY(DistanceUnit.INCH);
-    //     heading = pos.getHeading(AngleUnit.RADIANS);
-    //     convertedPose = new Pose(
-    //             y + 72,
-    //             72 - x,
-    //             heading - Math.PI / 2
-    //     );
-    // }
-    //
-
 }
