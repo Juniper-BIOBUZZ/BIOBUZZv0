@@ -2,7 +2,6 @@ package org.firstinspires.ftc.teamcode.Launcher;
 
 import com.acmerobotics.dashboard.config.Config;
 import com.arcrobotics.ftclib.util.InterpLUT;
-import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
@@ -18,22 +17,17 @@ public class PositionFSM {
     public static double TURRET_Y = 0;
     public static double TURRET_TRIM = 0;
 
-    public static int RECOVERY_READS = 2;
-    public static double MAX_ROBOT_SPEED = 100;
-    public static double MAX_TURN_SPEED = 720;
-    public static double POSITION_SLACK = 3;
-    public static double HEADING_SLACK = 12;
-
-    public static final double[] DISTANCES = {38.5, 42.5, 46.0, 51.25, 55.0, 58.5};
-    public static final double[] RPMS = {1550, 1600, 1600, 1660, 1750, 1675};
-    public static final double[] HOOD_POSITIONS = {0.35, 0.46, 0.48, 0.54, 0.67, 0.67};
-    public static final double[] PITCH_REDUCTION_FACTORS = {0.0017, 0.0018, 0.0011, 0.0009, 0.0013, 0.0010};
+    public static final double[] DISTANCES = {38.5, 42.5, 46.0, 51.25, 55.0, 58.5, 75.0, 100.0, 110.0};
+    public static final double[] RPMS = {1550, 1600, 1600, 1660, 1750, 1675, 1835, 1835, 1835};
+    public static final double[] HOOD_POSITIONS = {0.35, 0.46, 0.48, 0.54, 0.67, 0.67, 0.70, 0.73, 0.73};
+    public static final double[] PITCH_REDUCTION_FACTORS = {0.0017, 0.0018, 0.0011, 0.0009, 0.0013, 0.0010, 0.0010, 0.0010, 0.0010};
 
     private final Pinpoint pinpoint;
     private final Logger logger;
     private final RobotSettings.Alliance alliance;
 
     private RobotSettings.Cell cell;
+    private RobotSettings.AutoHive autoHive;
 
     private InterpLUT rpmMap;
     private InterpLUT hoodMap;
@@ -49,24 +43,7 @@ public class PositionFSM {
     private double pitchReductionFactor = 0;
 
     private boolean usingBackEnd = true;
-    private boolean firstUpdate = true;
-
     private boolean trackingValid = false;
-    private boolean hasTrustedPose = false;
-    private boolean recovering = false;
-
-    private int recoveryGoodReads = 0;
-
-    private double trustedX;
-    private double trustedY;
-    private double trustedHeading;
-
-    private double recoveryX;
-    private double recoveryY;
-    private double recoveryHeading;
-
-    private final ElapsedTime sinceTrustedPose = new ElapsedTime();
-    private final ElapsedTime sinceRecoveryRead = new ElapsedTime();
 
     private String trackingStatus = "WAITING FOR START POSE";
 
@@ -77,6 +54,7 @@ public class PositionFSM {
         cell = settings.startPosState.getSide() == RobotSettings.StartSide.FLOWER_SIDE
                 ? alliance.startUpCell().other()
                 : alliance.startUpCell();
+        autoHive = null;
 
         buildMaps();
     }
@@ -121,17 +99,6 @@ public class PositionFSM {
         try {
             pinpoint.update();
         } catch (RuntimeException e) {
-            rejectPose("PINPOINT READ FAILED");
-            return;
-        }
-
-        if (!pinpoint.positionSet()) {
-            trackingStatus = "WAITING FOR START POSE";
-            return;
-        }
-
-        if (!"READY".equals(pinpoint.getStatus())) {
-            rejectPose("PINPOINT " + pinpoint.getStatus());
             return;
         }
 
@@ -141,66 +108,11 @@ public class PositionFSM {
 
         if (!Double.isFinite(x)
                 || !Double.isFinite(y)
-                || !Double.isFinite(headingDeg)
-                || Math.abs(x) > 72
-                || Math.abs(y) > 72) {
-
-            rejectPose("INVALID POSE");
+                || !Double.isFinite(headingDeg)) {
             return;
         }
 
         headingDeg = wrap180(headingDeg);
-
-        if (hasTrustedPose && !plausible(
-                x,
-                y,
-                headingDeg,
-                trustedX,
-                trustedY,
-                trustedHeading,
-                sinceTrustedPose.seconds())) {
-
-            rejectPose("POSE JUMP REJECTED");
-            return;
-        }
-
-        if (recovering) {
-            if (recoveryGoodReads > 0 && !plausible(
-                    x,
-                    y,
-                    headingDeg,
-                    recoveryX,
-                    recoveryY,
-                    recoveryHeading,
-                    sinceRecoveryRead.seconds())) {
-
-                rejectPose("INCONSISTENT RECOVERY POSE");
-                return;
-            }
-
-            recoveryX = x;
-            recoveryY = y;
-            recoveryHeading = headingDeg;
-            recoveryGoodReads++;
-
-            sinceRecoveryRead.reset();
-
-            if (recoveryGoodReads < Math.max(1, RECOVERY_READS)) {
-                trackingStatus = "VERIFYING RECOVERY";
-                return;
-            }
-        }
-
-        trustedX = x;
-        trustedY = y;
-        trustedHeading = headingDeg;
-
-        hasTrustedPose = true;
-        recovering = false;
-        recoveryGoodReads = 0;
-
-        sinceTrustedPose.reset();
-
         double heading = Math.toRadians(headingDeg);
 
         double turretX = x
@@ -211,10 +123,23 @@ public class PositionFSM {
                 + TURRET_X * Math.sin(heading)
                 + TURRET_Y * Math.cos(heading);
 
-        Pose2D goal = alliance.getCell(cell);
+        Pose2D baseGoal = alliance.getCell(cell);
+        double baseX = baseGoal.getX(DistanceUnit.INCH);
+        double baseY = baseGoal.getY(DistanceUnit.INCH);
 
-        goalX = goal.getX(DistanceUnit.INCH);
-        goalY = goal.getY(DistanceUnit.INCH);
+        if (autoHive == RobotSettings.AutoHive.HIVE_2) {
+            double offsetX = alliance == RobotSettings.Alliance.RED
+                    ? -RobotSettings.SECOND_HIVE_X
+                    : RobotSettings.SECOND_HIVE_X;
+            double offsetY = alliance == RobotSettings.Alliance.RED
+                    ? RobotSettings.SECOND_HIVE_Y
+                    : -RobotSettings.SECOND_HIVE_Y;
+            goalX = baseX + offsetX;
+            goalY = baseY + offsetY;
+        } else {
+            goalX = baseX;
+            goalY = baseY;
+        }
 
         double dx = goalX - turretX;
         double dy = goalY - turretY;
@@ -224,15 +149,7 @@ public class PositionFSM {
         double fieldBearing = Math.toDegrees(Math.atan2(dy, dx));
         robotBearing = wrap180(fieldBearing - headingDeg);
 
-        double t = robotBearing - 180 + TURRET_TRIM;
-
-        while (t > 0) {
-            t -= 360;
-        }
-
-        while (t <= -360) {
-            t += 360;
-        }
+        double t = wrap180(robotBearing - 180 + TURRET_TRIM);
 
         double lo = TurretFSM.minTarget();
         double hi = TurretFSM.maxTarget();
@@ -244,14 +161,10 @@ public class PositionFSM {
             double toBack = Math.abs(wrap180(t - hi));
             double toRight = Math.abs(wrap180(t - lo));
 
-            if (firstUpdate) {
-                usingBackEnd = toBack <= toRight;
-            }
+            usingBackEnd = toBack <= toRight;
 
             turretTarget = usingBackEnd ? hi : lo;
         }
-
-        firstUpdate = false;
 
         double first = DISTANCES[0];
         double last = DISTANCES[DISTANCES.length - 1];
@@ -270,62 +183,34 @@ public class PositionFSM {
         trackingStatus = "TRACKING";
     }
 
-    private void rejectPose(String reason) {
-        recovering = true;
-        recoveryGoodReads = 0;
-        trackingStatus = reason + " - WAITING FOR GOOD POSE";
-    }
-
-    private boolean plausible(
-            double x,
-            double y,
-            double heading,
-            double oldX,
-            double oldY,
-            double oldHeading,
-            double dt) {
-
-        dt = Math.max(0, dt);
-
-        double maxDistance = POSITION_SLACK + MAX_ROBOT_SPEED * dt;
-        double maxTurn = HEADING_SLACK + MAX_TURN_SPEED * dt;
-
-        return Math.hypot(x - oldX, y - oldY) <= maxDistance
-                && Math.abs(wrap180(heading - oldHeading)) <= maxTurn;
-    }
-
-    private static double wrap180(double angle) {
-        angle %= 360.0;
-
-        if (angle > 180) {
-            angle -= 360;
-        }
-
-        if (angle <= -180) {
-            angle += 360;
-        }
-
-        return angle;
-    }
-
-    public boolean isTrackingValid() {
-        return trackingValid;
-    }
-
-    public String getTrackingStatus() {
-        return trackingStatus;
-    }
-
     public void switchCell() {
         cell = cell.other();
     }
 
     public void setCell(RobotSettings.Cell cell) {
         this.cell = cell;
+        this.autoHive = null;
+    }
+
+    public void setAutoHive(RobotSettings.AutoHive hive) {
+        this.autoHive = hive;
+    }
+
+    public void setAutoHive(RobotSettings.Cell cell, RobotSettings.AutoHive hive) {
+        this.cell = cell;
+        this.autoHive = hive;
+    }
+
+    public void clearAutoHive() {
+        this.autoHive = null;
     }
 
     public RobotSettings.Cell getCell() {
         return cell;
+    }
+
+    public RobotSettings.AutoHive getAutoHive() {
+        return autoHive;
     }
 
     public double getDistance() {
@@ -348,6 +233,28 @@ public class PositionFSM {
         return pitchReductionFactor;
     }
 
+    public boolean isTrackingValid() {
+        return trackingValid;
+    }
+
+    public String getTrackingStatus() {
+        return trackingStatus;
+    }
+
+    private static double wrap180(double angle) {
+        angle %= 360.0;
+
+        if (angle > 180) {
+            angle -= 360;
+        }
+
+        if (angle <= -180) {
+            angle += 360;
+        }
+
+        return angle;
+    }
+
     public void log() {
         logger.log(
                 "<font color='yellow'>----------POSITION----------</font>",
@@ -361,24 +268,16 @@ public class PositionFSM {
                 Logger.LogLevels.PRODUCTION
         );
 
+        String targetLabel = autoHive != null
+                ? alliance + " " + cell + " (" + autoHive + ")"
+                : alliance + " " + cell + " cell";
+
         logger.log(
                 "Aiming at",
-                alliance + " " + cell + " cell",
+                targetLabel,
                 Logger.LogLevels.PRODUCTION
         );
 
-        if (pinpoint.getJumpCount() > 0) {
-            logger.log(
-                    "<b><font color='red'>PINPOINT JUMPED</font></b>",
-                    pinpoint.getJumpCount()
-                            + "x, last "
-                            + pinpoint.getLastJump()
-                            + (trackingValid
-                            ? ", tracking valid"
-                            : ", " + trackingStatus),
-                    Logger.LogLevels.PRODUCTION
-            );
-        }
         logger.log("Goal distance", String.format("%.1f in", distance), Logger.LogLevels.PRODUCTION);
         logger.log("<b><font color='purple'>Pinpoint X</font></b>", String.format("%.1f", pinpoint.getX()), Logger.LogLevels.DEBUG);
         logger.log("<b><font color='purple'>Pinpoint Y</font></b>", String.format("%.1f", pinpoint.getY()), Logger.LogLevels.DEBUG);

@@ -53,7 +53,20 @@ public class Pinpoint {
         sinceInit.reset();
     }
 
+    private boolean useCustomPose = false;
+
+    public void updateFromPose(double ftcX, double ftcY, double ftcHeadingDeg) {
+        this.x = ftcX;
+        this.y = ftcY;
+        this.heading = ftcHeadingDeg;
+        this.hasReading = true;
+        this.useCustomPose = true;
+    }
+
     public void update() {
+        if (useCustomPose) {
+            return;
+        }
         if (pendingPose != null && !poseSent && sinceInit.seconds() > RESET_SETTLE_TIME
                 && odo.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY) {
             odo.setPosition(pendingPose);

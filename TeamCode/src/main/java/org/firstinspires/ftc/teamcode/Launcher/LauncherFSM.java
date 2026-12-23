@@ -66,6 +66,10 @@ public class LauncherFSM {
                 && turretFSM.getState() == TurretFSM.State.AT_POS;
     }
 
+    public boolean isFlywheelReady() {
+        return flywheelFSM.AT_SPEED();
+    }
+
     public boolean isReady() {
         return isReadyToLaunch();
     }
@@ -97,6 +101,22 @@ public class LauncherFSM {
 
     public void switchCell() {
         positionFSM.switchCell();
+    }
+
+    public void setAutoHive(RobotSettings.AutoHive hive) {
+        positionFSM.setAutoHive(hive);
+    }
+
+    public void setAutoHive(RobotSettings.Cell cell, RobotSettings.AutoHive hive) {
+        positionFSM.setAutoHive(cell, hive);
+    }
+
+    public void clearAutoHive() {
+        positionFSM.clearAutoHive();
+    }
+
+    public RobotSettings.AutoHive getAutoHive() {
+        return positionFSM.getAutoHive();
     }
 
     public void log() {

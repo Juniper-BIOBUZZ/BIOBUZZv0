@@ -20,8 +20,7 @@ public class FlywheelFSM {
     public static double kS = 0, kV = 2.6, kA = 0;
     public static double BUFFER = 0.9;
 
-    public static double RPM_TOLERANCE = 75;
-    public static double ZERO_RPM_DEADBAND = 50;
+    public static double RPM_TOLERANCE = 20;
 
     private final MotorEx motor;
     private final MotorWrapper flywheelMotor;
@@ -61,11 +60,9 @@ public class FlywheelFSM {
             flywheelMotor.setRPM(targetRPM);
         }
 
-        if (Math.abs(currentRPM) <= ZERO_RPM_DEADBAND) {
+        if (targetRPM <= 0 || currentRPM < 100) {
             state = State.STOPPED;
-        } else if (currentRPM > targetRPM + RPM_TOLERANCE) {
-            state = State.RAMPING_UP;
-        } else if (Math.abs(currentRPM - targetRPM) <= RPM_TOLERANCE) {
+        } else if (currentRPM >= targetRPM - RPM_TOLERANCE) {
             state = State.MOVING_AT_SPEED;
         } else {
             state = State.RAMPING_UP;

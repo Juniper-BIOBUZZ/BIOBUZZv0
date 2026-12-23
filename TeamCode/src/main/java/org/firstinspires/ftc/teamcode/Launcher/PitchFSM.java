@@ -17,7 +17,7 @@ public class PitchFSM {
     public static boolean INVERT_POSITION = false;
     public static boolean INVERT_ENCODER = false;
     public static double ENCODER_OFFSET = 0.0;
-    public static double POS_TOLERANCE = 5.0;
+    public static double POS_TOLERANCE = 0.05;
 
     private final AxonServoModeWrapper pitchServo;
     private final Logger logger;

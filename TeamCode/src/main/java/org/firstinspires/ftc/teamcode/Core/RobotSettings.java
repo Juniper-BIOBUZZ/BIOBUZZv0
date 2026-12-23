@@ -1,9 +1,9 @@
-
 package org.firstinspires.ftc.teamcode.Core;
 
 import com.acmerobotics.dashboard.config.Config;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.pedropathing.math.Pose;
 import com.qualcomm.robotcore.hardware.Gamepad;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
@@ -21,11 +21,49 @@ public class RobotSettings {
     public static double HIVE_Y = 12.75;
     public static double CELL_X = 12.6;
 
+    public static double FIELD_SIZE = 141.5;
+    public static double FIELD_CENTER = FIELD_SIZE / 2.0;
+    public static double SECOND_HIVE_X = 11;
+    public static double SECOND_HIVE_Y = 0.0;
+
     public static double ROBOT_HALF_LENGTH = 10.25;
     public static double START_X = 60.5;
     public static double START_Y = 24;
     public static double FLOWER_START_Y = 7.3;
     public static double START_HEADING = 180;
+
+    public enum AutoHive {
+        HIVE_1(0.0, 0.0, 0.0),
+        HIVE_2(SECOND_HIVE_X, SECOND_HIVE_Y, 0.0);
+
+        private final double offsetX;
+        private final double offsetY;
+        private final double headingOffsetDeg;
+
+        AutoHive(double offsetX, double offsetY, double headingOffsetDeg) {
+            this.offsetX = offsetX;
+            this.offsetY = offsetY;
+            this.headingOffsetDeg = headingOffsetDeg;
+        }
+
+        public Pose toPedroPose(Alliance alliance, Cell cell) {
+            Pose2D base = alliance.getCell(cell);
+
+            double ftcX = base.getX(DistanceUnit.INCH)
+                    + (alliance == Alliance.RED ? -offsetX : offsetX);
+            double ftcY = base.getY(DistanceUnit.INCH)
+                    + (alliance == Alliance.RED ? offsetY : -offsetY);
+
+            double fieldX = FIELD_CENTER + ftcX;
+            double fieldY = FIELD_CENTER + ftcY;
+
+            double headingDeg = AngleUnit.normalizeDegrees(
+                    base.getHeading(AngleUnit.DEGREES) + headingOffsetDeg
+            );
+
+            return new Pose(fieldX, fieldY, Math.toRadians(headingDeg));
+        }
+    }
 
     public enum Alliance {
         RED(1, Cell.AUDIENCE_SIDE),
@@ -51,6 +89,14 @@ public class RobotSettings {
                     AngleUnit.DEGREES,
                     0
             );
+        }
+
+        public Pose getAutoHivePose(Cell cell, AutoHive hive) {
+            return hive.toPedroPose(this, cell);
+        }
+
+        public Pose getAutoHivePose(AutoHive hive) {
+            return hive.toPedroPose(this, startUpCell);
         }
 
         public Cell startUpCell() {
