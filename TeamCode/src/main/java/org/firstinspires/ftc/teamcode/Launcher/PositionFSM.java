@@ -17,10 +17,10 @@ public class PositionFSM {
     public static double TURRET_Y = 0;
     public static double TURRET_TRIM = 0;
 
-    public static final double[] DISTANCES = {38.5, 42.5, 46.0, 51.25, 55.0, 58.5, 75.0, 100.0, 110.0};
-    public static final double[] RPMS = {1550, 1600, 1600, 1660, 1750, 1675, 1835, 1835, 1835};
-    public static final double[] HOOD_POSITIONS = {0.35, 0.46, 0.48, 0.54, 0.67, 0.67, 0.70, 0.73, 0.73};
-    public static final double[] PITCH_REDUCTION_FACTORS = {0.0017, 0.0018, 0.0011, 0.0009, 0.0013, 0.0010, 0.0010, 0.0010, 0.0010};
+    public static final double[] DISTANCES = {38.5, 42.0, 43.0, 46.0, 51.25, 55.0, 58.5};
+    public static final double[] RPMS = {1550, 1500, 1450, 1600, 1660, 1750, 1675};
+    public static final double[] HOOD_POSITIONS = {0.35, 0.36, 0.25, 0.50, 0.54, 0.67, 0.67};
+    public static final double[] PITCH_REDUCTION_FACTORS = {0.00170, 0.00170, 0.00170, 0.00095, 0.00090, 0.00130, 0.00100};
 
     private final Pinpoint pinpoint;
     private final Logger logger;
@@ -124,22 +124,8 @@ public class PositionFSM {
                 + TURRET_Y * Math.cos(heading);
 
         Pose2D baseGoal = alliance.getCell(cell);
-        double baseX = baseGoal.getX(DistanceUnit.INCH);
-        double baseY = baseGoal.getY(DistanceUnit.INCH);
-
-        if (autoHive == RobotSettings.AutoHive.HIVE_2) {
-            double offsetX = alliance == RobotSettings.Alliance.RED
-                    ? -RobotSettings.SECOND_HIVE_X
-                    : RobotSettings.SECOND_HIVE_X;
-            double offsetY = alliance == RobotSettings.Alliance.RED
-                    ? RobotSettings.SECOND_HIVE_Y
-                    : -RobotSettings.SECOND_HIVE_Y;
-            goalX = baseX + offsetX;
-            goalY = baseY + offsetY;
-        } else {
-            goalX = baseX;
-            goalY = baseY;
-        }
+        goalX = baseGoal.getX(DistanceUnit.INCH);
+        goalY = baseGoal.getY(DistanceUnit.INCH);
 
         double dx = goalX - turretX;
         double dy = goalY - turretY;
@@ -149,22 +135,8 @@ public class PositionFSM {
         double fieldBearing = Math.toDegrees(Math.atan2(dy, dx));
         robotBearing = wrap180(fieldBearing - headingDeg);
 
-        double t = wrap180(robotBearing - 180 + TURRET_TRIM);
-
-        double lo = TurretFSM.minTarget();
-        double hi = TurretFSM.maxTarget();
-
-        if (t >= lo && t <= hi) {
-            turretTarget = t;
-            usingBackEnd = (hi - t) < (t - lo);
-        } else {
-            double toBack = Math.abs(wrap180(t - hi));
-            double toRight = Math.abs(wrap180(t - lo));
-
-            usingBackEnd = toBack <= toRight;
-
-            turretTarget = usingBackEnd ? hi : lo;
-        }
+        double t = robotBearing - 180 + TURRET_TRIM;
+        turretTarget = Range.clip(t, TurretFSM.minTarget(), TurretFSM.maxTarget());
 
         double first = DISTANCES[0];
         double last = DISTANCES[DISTANCES.length - 1];

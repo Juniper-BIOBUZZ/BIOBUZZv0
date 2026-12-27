@@ -18,12 +18,12 @@ public class TurretFSM {
     public static double gearRatio = 13.0 / 65.0;
     public static boolean INVERT_MOTOR = false;
 
-    public static double P = 0.020;
+    public static double P = 0.025;
     public static double POS_TOLERANCE = 2;
     public static double POWER_CAP = 0.4;
 
-    public static double MAX_ANGLE = 0;
-    public static double MIN_ANGLE = -275;
+    public static double MAX_ANGLE = 360;
+    public static double MIN_ANGLE = -360;
 
     private final MotorWrapper turretMotor;
     private final Logger logger;

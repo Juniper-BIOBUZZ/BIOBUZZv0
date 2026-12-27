@@ -23,9 +23,9 @@ public class GateFSM {
     private Telemetry telemetry;
     private ServoWrapper transferServo;
     public State currentState;
-    public static double targetPosition = .43;
-    public static double positionUp = .16;
-    public static double positionDown = .43;
+    public static double positionUp = 0.22;
+    public static double positionDown = 0.55;
+    public static double targetPosition = positionDown;
     static Timing.Timer transferPostitionTimer;
     public Logger logger;
 
@@ -35,7 +35,8 @@ public class GateFSM {
         this.logger = logger;
         this.telemetry = telemetry;
         currentState = State.AT_DOWN;
-        transferServo.setPosition(.6);
+        targetPosition = positionDown;
+        transferServo.setPosition(positionDown);
     }
 
     public void updateState() {

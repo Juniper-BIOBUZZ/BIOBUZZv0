@@ -12,6 +12,9 @@ import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 import org.firstinspires.ftc.teamcode.Intake.IntakeFSM;
 import org.firstinspires.ftc.teamcode.Launcher.LauncherFSM;
 import org.firstinspires.ftc.teamcode.Transfer.GateFSM;
@@ -21,6 +24,8 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
 @Config
 @Autonomous(group = "Launcher", name = "MainAuto")
 public class MainAuto extends LinearOpMode {
+
+    public static Pose2D endPose = null;
 
     private final PoseFactory poseFactory = PoseFactory.degrees();
 
@@ -46,17 +51,17 @@ public class MainAuto extends LinearOpMode {
     private Pose hive1Pose;
     private Pose hive2Pose;
 
-    public static double BELT_POWER = 1.0;
+    public static double INTAKE_POWER = 1.0;
     public static double TRANSFER_RPM = 700.0;
-    public static double INITIAL_WAIT_MS = 6000;
-    public static double GATE_UP_MS = 200;
-    public static double GATE_DOWN_MS = 300;
-    public static int SHOTS_PER_HIVE = 2;
+    public static double INITIAL_SHOT_DELAY = 3000.0;
+    public static double GATE_UP_TIME = 125.0;
+    public static double GATE_DOWN_TIME = 1000.0;
+    public static int SHOTS_PER_HIVE = 4;
 
     private final ElapsedTime gateTimer = new ElapsedTime();
     private int pathState = 0;
     private int pollenCount = 0;
-    private boolean gateRaisedThisCycle = false;
+    private boolean gateRaised = false;
 
     @Override
     public void runOpMode() throws InterruptedException {
@@ -80,11 +85,11 @@ public class MainAuto extends LinearOpMode {
         intakeFSM = new IntakeFSM(hWmap, telemetry, transferFSM);
         gateFSM = new GateFSM(hWmap, telemetry);
         launcherFSM = new LauncherFSM(hwMap, pinpoint, robotSettings, logger);
-        launcherFSM.setEnabled(true);
+        launcherFSM.setEnabled(false);
         launcherFSM.setAutoHive(RobotSettings.AutoHive.HIVE_1);
 
         while (!isStarted() && !isStopRequested()) {
-            updateOdometryAndLauncher();
+            updatePinpointAndLauncher();
 
             telemetry.addData("Alliance", robotSettings.alliance);
             telemetry.addData("Hive 1", hive1Pose);
@@ -96,29 +101,34 @@ public class MainAuto extends LinearOpMode {
 
         waitForStart();
 
+        launcherFSM.setEnabled(true);
         gateFSM.MoveDown();
-        gateRaisedThisCycle = false;
+        gateRaised = false;
         gateTimer.reset();
 
         while (opModeIsActive()) {
-            hWmap.getIntakeMotor().motor.setPower(BELT_POWER);
-            hWmap.getTransferMotor().setVelocity(TRANSFER_RPM);
 
-            updateOdometryAndLauncher();
+            hWmap.getIntakeMotor().motor.setPower(INTAKE_POWER);
+            hWmap.getTransferMotor().motor.setPower(0.8);
+
+            updatePinpointAndLauncher();
+
+            boolean shoot = false;
 
             switch (pathState) {
                 case 0:
-                    if (pollenCount >= SHOTS_PER_HIVE) {
-                        lowerGateAndResetCycle();
+                    launcherFSM.setAutoHive(RobotSettings.AutoHive.HIVE_1);
+                    if (pollenCount >= SHOTS_PER_HIVE && !gateRaised) {
+                        pollenCount = 0;
                         setPathState(1);
-                    } else if (launcherFSM.isFlywheelReady() && gateTimer.milliseconds() >= INITIAL_WAIT_MS) {
-                        triggerGateUpShot();
+                    } else {
+                        shoot = true;
                     }
                     break;
 
                 case 1:
-                    gateFSM.MoveDown();
-                    Constants.foresightConfig.maxVelocityConstraint.set(20.0);
+                    launcherFSM.setAutoHive(RobotSettings.AutoHive.HIVE_2);
+                    Constants.foresightConfig.maxVelocityConstraint.set(10.0);
                     if (!follower.isBusy()) {
                         follower.follow(path1());
                         setPathState(2);
@@ -126,7 +136,6 @@ public class MainAuto extends LinearOpMode {
                     break;
 
                 case 2:
-                    gateFSM.MoveDown();
                     Constants.foresightConfig.maxVelocityConstraint.set(50.0);
                     if (!follower.isBusy()) {
                         follower.follow(path2());
@@ -135,76 +144,95 @@ public class MainAuto extends LinearOpMode {
                     break;
 
                 case 3:
-                    gateFSM.MoveDown();
                     if (!follower.isBusy()) {
-                        launcherFSM.setAutoHive(RobotSettings.AutoHive.HIVE_2);
-                        pollenCount = 0;
-                        gateRaisedThisCycle = false;
                         setPathState(4);
                     }
                     break;
 
                 case 4:
-                    if (pollenCount >= SHOTS_PER_HIVE) {
-                        lowerGateAndResetCycle();
+                    launcherFSM.setAutoHive(RobotSettings.AutoHive.HIVE_1);
+                    if (pollenCount >= SHOTS_PER_HIVE && !gateRaised) {
                         follower.follow(path3());
                         setPathState(5);
-                    } else if (launcherFSM.isFlywheelReady() && !follower.isBusy()) {
-                        triggerGateUpShot();
+                    } else {
+                        shoot = !follower.isBusy();
                     }
                     break;
 
                 case 5:
-                    gateFSM.MoveDown();
+
                     break;
             }
 
-            if (gateRaisedThisCycle) {
-                if (gateTimer.milliseconds() >= GATE_UP_MS) {
-                    gateFSM.MoveDown();
-                    gateRaisedThisCycle = false;
-                    gateTimer.reset();
-                }
-            }
-
-            gateFSM.updateState();
+            update(shoot);
 
             telemetry.addData("Current Path", pathState);
-            telemetry.addData("Gate Raised", gateRaisedThisCycle);
+            telemetry.addData("Gate Raised", gateRaised);
             telemetry.addData("Transfer Target RPM", TRANSFER_RPM);
             telemetry.addData("Auto Hive", launcherFSM.getAutoHive());
             telemetry.addData("X", pinpoint.getX());
             telemetry.addData("Y", pinpoint.getY());
             telemetry.addData("Elapsed Time", gateTimer.milliseconds());
-            telemetry.addData("Pollen", pollenCount);
-            telemetry.addData("Is ready to launch: ", launcherFSM.isReadyToLaunch());
+            telemetry.addData("Pollen Count", pollenCount);
+            telemetry.addData("Shots Per Hive", SHOTS_PER_HIVE);
+            telemetry.addData("Is ready to launch", launcherFSM.isReadyToLaunch());
             telemetry.update();
         }
     }
 
-    private void triggerGateUpShot() {
-        if (!gateRaisedThisCycle && gateTimer.milliseconds() >= GATE_DOWN_MS) {
-            launcherFSM.shotStarted();
-            gateFSM.MoveUp();
-            pollenCount++;
-            gateRaisedThisCycle = true;
-            gateTimer.reset();
+    private void update(boolean shoot) {
+        if (shoot && pollenCount < SHOTS_PER_HIVE) {
+            double requiredDownTime;
+            if (pollenCount == 0) {
+                requiredDownTime = INITIAL_SHOT_DELAY;
+            } else {
+                requiredDownTime = GATE_DOWN_TIME;
+            }
+
+            if (!gateRaised) {
+                if (gateTimer.milliseconds() >= requiredDownTime && gateFSM.AT_DOWN() && launcherFSM.isFlywheelReady()) {
+                    launcherFSM.shotStarted();
+                    gateFSM.MoveUp();
+                    gateRaised = true;
+                    gateTimer.reset();
+                }
+            } else {
+                if (gateTimer.milliseconds() >= GATE_UP_TIME) {
+                    gateFSM.MoveDown();
+                    gateRaised = false;
+                    pollenCount++;
+                    gateTimer.reset();
+                }
+            }
+        } else {
+            if (gateRaised) {
+                gateFSM.MoveDown();
+                gateRaised = false;
+            }
         }
+
+        gateFSM.updateState();
     }
 
-    private void lowerGateAndResetCycle() {
-        gateFSM.MoveDown();
-        gateRaisedThisCycle = false;
-    }
-
-    private void updateOdometryAndLauncher() {
+    private void updatePinpointAndLauncher() {
         follower.update();
         Pose currentPose = follower.pose();
         double ftcX = currentPose.x() - RobotSettings.FIELD_CENTER;
         double ftcY = currentPose.y() - RobotSettings.FIELD_CENTER;
         double ftcHeading = Math.toDegrees(currentPose.heading());
+
+        endPose = new Pose2D(
+                DistanceUnit.INCH,
+                ftcX,
+                ftcY,
+                AngleUnit.DEGREES,
+                ftcHeading
+        );
+
         pinpoint.updateFromPose(ftcX, ftcY, ftcHeading);
-        launcherFSM.update();
+        if (isStarted()) {
+            launcherFSM.update();
+        }
     }
 
     public void setPathState(int newState) {

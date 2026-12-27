@@ -25,13 +25,18 @@ public class MainTeleOp extends LinearOpMode {
         NewIntakeTransferHWmap intakeTransferMap = new NewIntakeTransferHWmap(hardwareMap);
         RobotSettings settings = RobotSettings.load();
 
-        Pose2D start = RobotSettings.StartPos.forAlliance(settings.alliance).getPose2D();
+        Pose2D start;
+        if (MainAuto.endPose != null) {
+            start = MainAuto.endPose;
+        } else {
+            start = RobotSettings.StartPos.forAlliance(settings.alliance).getPose2D();
+        }
 
         Pinpoint pinpoint = new Pinpoint(driveMap);
         pinpoint.setPosition(start);
 
         LauncherFSM launcher = new LauncherFSM(hwMap, pinpoint, settings, logger);
-        launcher.setEnabled(true);
+        launcher.setEnabled(false);
 
         TransferMotorFSM.targetVelocity = 0;
         GateFSM.targetPosition = GateFSM.positionDown;
@@ -93,6 +98,7 @@ public class MainTeleOp extends LinearOpMode {
                     Logger.LogLevels.PRODUCTION
             );
             logger.log("Alliance", settings.alliance, Logger.LogLevels.PRODUCTION);
+            logger.log("Pose Source", MainAuto.endPose != null ? "<font color='green'>AUTO END POSE</font>" : "<font color='yellow'>DEFAULT WALL POSE</font>", Logger.LogLevels.PRODUCTION);
             logger.log("Start pose set", pinpoint.positionSet() ? "<font color='green'>YES</font>" : "<font color='red'>NO</font>", Logger.LogLevels.PRODUCTION);
             logger.log("Pinpoint status", "READY".equals(pinpoint.getStatus()) ? "<font color='green'>READY</font>" : "<font color='red'>" + pinpoint.getStatus() + "</font>", Logger.LogLevels.PRODUCTION);
             logger.log(
@@ -123,6 +129,8 @@ public class MainTeleOp extends LinearOpMode {
         if (isStopRequested()) {
             return;
         }
+
+        launcher.setEnabled(true);
 
         try {
             while (opModeIsActive()) {
