@@ -19,85 +19,69 @@ public class TransferFSM {
         AT_UP,
         START_TO_INTAKE,
         STOPPED,
+        BALL_HELD
     }
 
     private State currentState = State.START_TO_INTAKE;
-    private Telemetry telemetry;
-    private GateFSM transferServoFSM;
-    private TransferMotorFSM Belt;
+
+    private final GateFSM transferServoFSM;
+    private final TransferMotorFSM Belt;
+
     public static double currentLimit = 1.0;
     public static Timing.Timer autoMoveTimer;
-    /*   public Logger logger;*/
+
+    private boolean beltEnabled = true;
 
     public TransferFSM(NewIntakeTransferHWmap hardwareMap, Telemetry telemetry) {
         Belt = new TransferMotorFSM(hardwareMap, telemetry);
-        /*        this.logger = logger;*/
         transferServoFSM = new GateFSM(hardwareMap, telemetry);
-        /*autoMoveTimer = new Timing.Timer(3, TimeUnit.SECONDS);*/
     }
 
     public void updateState(boolean Right_Bumper, boolean D_Pad_Left_Press) {
-        Belt.updateState();
-        transferServoFSM.updateState();
+
         findTargetState(Right_Bumper, D_Pad_Left_Press);
 
-        switch (currentState) {
+        transferServoFSM.updateState();
 
-            case START_TO_MOVE:
-            case START_TO_INTAKE:
-            case INTAKING:
-            case AT_UP:
-                Belt.move();
-                if (Belt.INTAKING()) {
-                    currentState = State.INTAKING;
-                }
-                break;
+        if (!beltEnabled) {
+            Belt.stop();
+        }
 
-            case MOVING_DOWN:
-                transferServoFSM.MoveDown();
-                if (transferServoFSM.AT_DOWN()) {
-                    currentState = State.AT_DOWN;
-                }
-                break;
+        Belt.updateState(transferServoFSM.AT_UP());
 
-            case MOVING_UP:
-                transferServoFSM.MoveUp();
-                if (transferServoFSM.AT_UP()) {
-                    currentState = State.AT_UP;
-                }
-                break;
-
-            case STOPPING:
-                Belt.stop();
-                if (Belt.STOPPED()) {
-                    currentState = State.STOPPED;
-                }
-                break;
+        if (!beltEnabled || TransferMotorFSM.targetVelocity == 0) {
+            currentState = State.STOPPED;
+        } else if (Belt.BALL_HELD()) {
+            currentState = State.BALL_HELD;
+        } else if (Belt.RAMPING_UP()) {
+            currentState = State.START_TO_INTAKE;
+        } else if (Belt.INTAKING()) {
+            currentState = State.INTAKING;
+        } else {
+            currentState = State.STOPPED;
         }
     }
 
     public void findTargetState(boolean Right_Bumper, boolean D_Pad_Left_Press) {
 
-        if (D_Pad_Left_Press && Belt.INTAKING()) {
-            currentState = State.STOPPING;
-        }
-        if (D_Pad_Left_Press && Belt.STOPPED()) {
-            currentState = State.START_TO_INTAKE;
-        }
-        if (Right_Bumper && transferServoFSM.AT_UP()) {
-            currentState = State.MOVING_DOWN;
+        if (D_Pad_Left_Press) {
 
-        }
-        if (Right_Bumper && transferServoFSM.AT_DOWN()) {
-            currentState = State.MOVING_UP;
+            beltEnabled = !beltEnabled;
+
+            if (beltEnabled) {
+                Belt.move();
+            } else {
+                Belt.stop();
+            }
         }
 
-        if (transferServoFSM.AT_UP() && Belt.STOPPED() && Belt.getCurrent() < currentLimit) {
-            currentState = State.START_TO_INTAKE;
-        }
+        if (Right_Bumper) {
 
-        if (Belt.INTAKING() && Belt.getCurrent() >= currentLimit) {
-            currentState = State.STOPPING;
+            if (transferServoFSM.AT_UP()) {
+                transferServoFSM.MoveDown();
+            } else {
+                transferServoFSM.MoveUp();
+            }
         }
     }
 }

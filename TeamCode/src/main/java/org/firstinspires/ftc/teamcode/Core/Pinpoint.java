@@ -28,14 +28,15 @@ public class Pinpoint {
     private Pose2D pendingPose = null;
     private boolean poseSent = false;
     private int loopsSinceSent = 0;
+
     private final ElapsedTime goodFor = new ElapsedTime();
     private boolean readingGood = false;
     private int timesSent = 0;
+
     private final ElapsedTime sinceInit = new ElapsedTime();
 
     public static double VERIFY_TIME = 0.5;
     public static double RESET_SETTLE_TIME = 0.5;
-
     public static double JUMP_DISTANCE = 12;
     public static double JUMP_HEADING = 90;
 
@@ -49,11 +50,11 @@ public class Pinpoint {
     public double y;
     public double heading;
 
-    public static double Xoffset = -147.088;
-    public static double YOffset = 38.9;
+    public static double Xoffset = -149.625;
+    public static double YOffset = 49.325;
 
-    // Original localization for existing test OpModes.
     public Pinpoint(MechanumHardwareMap mechanumHardwareMap) {
+
         pedro = null;
 
         odo = mechanumHardwareMap.getOdo();
@@ -75,15 +76,16 @@ public class Pinpoint {
         sinceInit.reset();
     }
 
-    // Pedro localization for MainTeleOp.
     public Pinpoint(
             MechanumHardwareMap mechanumHardwareMap,
             HardwareMap hardwareMap
     ) {
+
         odo = mechanumHardwareMap.getOdo();
         robotSettings = RobotSettings.load();
 
         PinpointConfig config = new PinpointConfig(c -> {
+
             c.name.set("odo");
 
             c.offsetUnits.set(DistanceUnit.MM);
@@ -115,6 +117,7 @@ public class Pinpoint {
     }
 
     public void update() {
+
         lastUpdateValid = false;
         readIssue = null;
 
@@ -143,6 +146,7 @@ public class Pinpoint {
                 ));
 
             } else {
+
                 odo.setPosition(pendingPose);
             }
 
@@ -191,12 +195,12 @@ public class Pinpoint {
             );
 
         } else {
+
             nextPose = odo.getPosition();
         }
 
         double newX = nextPose.getX(DistanceUnit.INCH);
         double newY = nextPose.getY(DistanceUnit.INCH);
-
         double newHeading =
                 nextPose.getHeading(AngleUnit.DEGREES);
 
@@ -218,12 +222,10 @@ public class Pinpoint {
                     newX - pendingPose.getX(DistanceUnit.INCH),
                     newY - pendingPose.getY(DistanceUnit.INCH)
             ) < 1
-
                     && Math.abs(AngleUnit.normalizeDegrees(
                     newHeading -
                             pendingPose.getHeading(AngleUnit.DEGREES)
             )) < 2
-
                     && odo.getDeviceStatus()
                     == GoBildaPinpointDriver.DeviceStatus.READY;
 
@@ -251,6 +253,7 @@ public class Pinpoint {
         }
 
         // Jump diagnostics only. Does not reject a pose.
+
         if (pendingPose == null && skipJumpCheck > 0) {
 
             skipJumpCheck--;
@@ -335,6 +338,7 @@ public class Pinpoint {
     }
 
     public void setPosition(Pose2D pose) {
+
         lastUpdateValid = false;
         pendingPose = pose;
         poseSent = false;

@@ -64,7 +64,7 @@ public class Drivetrain {
         backLeftMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         backRightMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
 
-        driverHeading = alliance == RobotSettings.Alliance.BLUE ? 90 : -90;
+        driverHeading = alliance == RobotSettings.Alliance.BLUE ? -90 : 90;
 
         fieldCentric = heading != null;
     }
@@ -78,15 +78,10 @@ public class Drivetrain {
         if (fieldCentric && heading != null) {
 
             double robotHeading = heading.getAsDouble();
-            double angle = Math.toRadians(driverHeading - robotHeading);
+            double angle = Math.toRadians(driverHeading + robotHeading);
 
-            double robotForward =
-                    forward * Math.cos(angle)
-                            + strafe * Math.sin(angle);
-
-            double robotStrafe =
-                    -forward * Math.sin(angle)
-                            + strafe * Math.cos(angle);
+            double robotForward = forward * Math.cos(angle) - strafe * Math.sin(angle);
+            double robotStrafe = forward * Math.sin(angle) + strafe * Math.cos(angle);
 
             forward = robotForward;
             strafe = robotStrafe;
@@ -95,7 +90,7 @@ public class Drivetrain {
             telemetry.addData("Driver heading", driverHeading);
         }
 
-        strafe *= -1.1;
+        strafe *= 1.1;
 
         double denominator = Math.max(
                 Math.abs(forward) + Math.abs(strafe) + Math.abs(turn), 1);

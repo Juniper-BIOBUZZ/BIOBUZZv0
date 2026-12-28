@@ -34,7 +34,7 @@ public class PhysicsTest extends LinearOpMode {
     public static double ENTRY_ANGLE_DEG = 15.0;
     public static double SIDE_ENTRY_ANGLE_DEG = -10.5;
     public static double STRAIGHT_ZONE_HALF_WIDTH_IN = 12.0;
-    public static double SIDE_BLEND_END_IN = 46.0;
+    public static double SIDE_BLEND_END_IN = 24.0;
     public static double RPM_TRIM_START_IN = 50.0;
     public static double RPM_TRIM_FULL_IN = 60.0;
     public static double FAR_RPM_SCALE = 0.96;
@@ -118,8 +118,6 @@ public class PhysicsTest extends LinearOpMode {
                     approachAngleDeg = Math.toDegrees(
                             Math.atan2(sideDistanceIn, faceDistanceIn));
 
-                    // Prevent small left/right motions from changing entry angle.
-                    // Only transition once the shooter leaves the front tile zone.
                     double startSideIn = Math.max(0.0, STRAIGHT_ZONE_HALF_WIDTH_IN);
                     double endSideIn = Math.max(startSideIn + 0.001, SIDE_BLEND_END_IN);
                     double blend = smoothStep((sideDistanceIn - startSideIn)
@@ -197,6 +195,11 @@ public class PhysicsTest extends LinearOpMode {
                 telemetry.addData("Side Offset (in)", sideOffsetIn);
                 telemetry.addData("Approach Angle (deg)", approachAngleDeg);
                 telemetry.addData("RPM Scale", rpmScale);
+                telemetry.addData("Flywheel Mode", flywheel.getControlMode());
+                telemetry.addData("Flywheel Power", flywheel.getMotorPower());
+                telemetry.addData("RPM Error", flywheel.getRPMError());
+                telemetry.addData("At Speed", flywheel.AT_SPEED());
+                telemetry.addData("Flywheel Fault", flywheel.getFault());
                 telemetry.update();
                 idle();
             }

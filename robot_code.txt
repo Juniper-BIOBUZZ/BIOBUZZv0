@@ -1,0 +1,4435 @@
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Core\ConfigOpMode.java ==========
+
+package org.firstinspires.ftc.teamcode.Core;
+
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
+
+/*
+ * Run this before a match to pick the alliance:
+ *   Circle = red, Cross = blue
+ *   the start position goes with the alliance (touching the wall in front of the up cell)
+ *   press stop to save
+ */
+@TeleOp(name = "Robot Settings", group = "A")
+public class ConfigOpMode extends LinearOpMode {
+
+    private boolean lastCircle, lastCross;
+
+    @Override
+    public void runOpMode() {
+        RobotSettings settings = RobotSettings.load();
+
+        telemetry.addLine("Press start, pick the alliance, then press stop to save");
+        telemetry.addData("Alliance", settings.alliance);
+        telemetry.update();
+
+        waitForStart();
+
+        while (opModeIsActive()) {
+            if (gamepad1.b && !lastCircle) settings.alliance = RobotSettings.Alliance.RED;
+            if (gamepad1.a && !lastCross) settings.alliance = RobotSettings.Alliance.BLUE;
+            settings.startPosState = RobotSettings.StartPos.forAlliance(settings.alliance);
+
+            lastCircle = gamepad1.b;
+            lastCross = gamepad1.a;
+
+            Pose2D start = settings.startPosState.getPose2D();
+            telemetry.addData("Alliance (Circle red, Cross blue)", settings.alliance);
+            telemetry.addData("Start position", settings.startPosState);
+            telemetry.addData("Start x / y / heading", String.format("%.1f / %.1f / %.1f",
+                    start.getX(DistanceUnit.INCH), start.getY(DistanceUnit.INCH), start.getHeading(AngleUnit.DEGREES)));
+            telemetry.addData("Cell facing up at the start", settings.alliance.startUpCell());
+            telemetry.addLine("Press stop to save");
+            telemetry.update();
+        }
+
+        settings.save();
+        telemetry.addLine("Saved");
+        telemetry.update();
+    }
+}
+
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Core\DcMotorWrapper.java ==========
+
+package org.firstinspires.ftc.teamcode.Core;
+
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorSimple;
+
+public class DcMotorWrapper {
+    private final DcMotor dcMotor;
+    private double ratio;
+
+    public DcMotorWrapper(DcMotor dcMotor, double ratio) {
+        this.dcMotor = dcMotor;
+        this.ratio = ratio;
+    }
+
+    public void setDirection(DcMotorSimple.Direction direction) {
+        dcMotor.setDirection(direction);
+    }
+
+    public void setPower(double power) {
+        dcMotor.setPower(power);
+    }
+
+    public double getPower() {
+        return dcMotor.getPower();
+    }
+
+    public void setZeroPowerBehavior(DcMotor.ZeroPowerBehavior zeroPowerBehavior) {
+        dcMotor.setZeroPowerBehavior(zeroPowerBehavior);
+    }
+}
+
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Core\Drivetrain.java ==========
+
+package org.firstinspires.ftc.teamcode.Core;
+
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorSimple;
+import com.qualcomm.robotcore.hardware.Gamepad;
+
+import org.firstinspires.ftc.robotcore.external.Telemetry;
+
+import java.util.function.DoubleSupplier;
+
+public class Drivetrain {
+
+    private final DcMotorWrapper frontRightMotor;
+    private final DcMotorWrapper frontLeftMotor;
+    private final DcMotorWrapper backLeftMotor;
+    private final DcMotorWrapper backRightMotor;
+    private final Gamepad gamepad;
+    private final Telemetry telemetry;
+    private final DoubleSupplier heading;
+
+    private boolean fieldCentric = false;
+    private double driverHeading = -90;
+
+    public Drivetrain(Telemetry telemetry, Gamepad gamepad, MechanumHardwareMap mechanumHardwareMap) {
+        this(telemetry, gamepad, mechanumHardwareMap, (DoubleSupplier) null, RobotSettings.Alliance.RED);
+    }
+
+    public Drivetrain(Telemetry telemetry, Gamepad gamepad, MechanumHardwareMap mechanumHardwareMap,
+                      Pinpoint pinpoint, RobotSettings.Alliance alliance) {
+        this(telemetry, gamepad, mechanumHardwareMap, pinpoint::getHeading, alliance);
+    }
+
+    public Drivetrain(Telemetry telemetry, Gamepad gamepad, MechanumHardwareMap mechanumHardwareMap,
+                      DoubleSupplier heading, RobotSettings.Alliance alliance) {
+        frontRightMotor = new DcMotorWrapper(mechanumHardwareMap.getFrontRightMotor(), 1);
+        frontLeftMotor = new DcMotorWrapper(mechanumHardwareMap.getFrontLeftMotor(), 1);
+        backRightMotor = new DcMotorWrapper(mechanumHardwareMap.getBackRightMotor(), 1);
+        backLeftMotor = new DcMotorWrapper(mechanumHardwareMap.getBackLeftMotor(), 1);
+        this.telemetry = telemetry;
+        this.gamepad = gamepad;
+        this.heading = heading;
+
+        driverHeading = alliance == RobotSettings.Alliance.BLUE ? 90 : -90;
+        fieldCentric = heading != null;
+
+        frontLeftMotor.setDirection(DcMotorSimple.Direction.FORWARD);
+        backLeftMotor.setDirection(DcMotorSimple.Direction.FORWARD);
+        frontRightMotor.setDirection(DcMotorSimple.Direction.REVERSE);
+        backRightMotor.setDirection(DcMotorSimple.Direction.REVERSE);
+
+        frontLeftMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        frontRightMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        backRightMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        backLeftMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+    }
+
+    public void update() {
+        double stickForward = -gamepad.left_stick_y;
+        double stickRight = gamepad.left_stick_x;
+        double turning = gamepad.right_stick_x;
+
+        double verticalMovement = stickForward;
+        double strafe = stickRight;
+        if (fieldCentric && heading != null) {
+            double angle = Math.toRadians(driverHeading - heading.getAsDouble());
+            verticalMovement = stickForward * Math.cos(angle) + stickRight * Math.sin(angle);
+            strafe = -stickForward * Math.sin(angle) + stickRight * Math.cos(angle);
+        }
+
+        strafe *= 1.1;
+
+        double maintainRatio = Math.max(Math.abs(verticalMovement) + Math.abs(strafe) + Math.abs(turning), 1);
+
+        frontRightMotor.setPower((verticalMovement - strafe - turning) / maintainRatio);
+        backRightMotor.setPower((verticalMovement + strafe - turning) / maintainRatio);
+        frontLeftMotor.setPower((verticalMovement + strafe + turning) / maintainRatio);
+        backLeftMotor.setPower((verticalMovement - strafe + turning) / maintainRatio);
+
+        telemetry.addData("Drive mode", fieldCentric ? "field centric" : "robot centric");
+        telemetry.addData("FRM Power", frontRightMotor.getPower());
+        telemetry.addData("FLM Power", frontLeftMotor.getPower());
+        telemetry.addData("BRM Power", backRightMotor.getPower());
+        telemetry.addData("BLM Power", backLeftMotor.getPower());
+    }
+
+    public void resetForward() {
+        if (heading != null) driverHeading = heading.getAsDouble();
+    }
+
+    public void setFieldCentric(boolean fieldCentric) {
+        this.fieldCentric = fieldCentric && heading != null;
+    }
+
+    public void toggleFieldCentric() {
+        setFieldCentric(!fieldCentric);
+    }
+
+    public boolean isFieldCentric() {
+        return fieldCentric;
+    }
+}
+
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Core\HWMap.java ==========
+
+package org.firstinspires.ftc.teamcode.Core;
+
+import com.arcrobotics.ftclib.hardware.motors.CRServo;
+import com.arcrobotics.ftclib.hardware.motors.Motor;
+import com.arcrobotics.ftclib.hardware.motors.MotorEx;
+
+import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
+import com.qualcomm.hardware.limelightvision.Limelight3A;
+import com.qualcomm.robotcore.hardware.AnalogInput;
+import com.qualcomm.robotcore.hardware.CRServoImplEx;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.hardware.VoltageSensor;
+
+public class HWMap {
+    // pinpoint
+
+    private GoBildaPinpointDriver odo;
+
+    // shooter
+    private final MotorEx flywheelMotor;
+    private final MotorEx turretMotor;
+    private final CRServo pitchServo;
+    private final AnalogInput pitchEncoder;
+    // private final Limelight3A limelight;
+
+    //intake
+    private final MotorEx intakeMotor;
+
+    // Transfer
+    private final MotorEx transferMotor;
+    private final Servo transferServo;
+    private final AnalogInput transferEncoder;
+
+    // Front Left Module Hardware
+    public DcMotorEx FLM;
+    public CRServoImplEx FLS;
+    public AnalogInput FLE;
+
+    // Front Right Module Hardware
+    public DcMotorEx FRM;
+    public CRServoImplEx FRS;
+    public AnalogInput FRE;
+
+    // Back Right Module Hardware
+    public DcMotorEx BRM;
+    public CRServoImplEx BRS;
+    public AnalogInput BRE;
+
+    // Back Left Module Hardware
+    public DcMotorEx BLM;
+    public CRServoImplEx BLS;
+    public AnalogInput BLE;
+
+    private VoltageSensor voltageSensor;
+
+
+    public HWMap(HardwareMap hardwareMap) {
+        flywheelMotor = new MotorEx(hardwareMap, "FM", Motor.GoBILDA.BARE);
+        flywheelMotor.setZeroPowerBehavior(Motor.ZeroPowerBehavior.FLOAT);
+        turretMotor = new MotorEx(hardwareMap, "TM", Motor.GoBILDA.RPM_1150); // TODO: get right RPM
+        pitchServo = new CRServo(hardwareMap, "PS");
+        pitchEncoder = hardwareMap.get(AnalogInput.class, "PE");
+        transferEncoder = hardwareMap.get(AnalogInput.class, "TE");
+    //    limelight = hardwareMap.get(Limelight3A.class, "limelight");
+
+        intakeMotor = new MotorEx(hardwareMap, "IM", Motor.GoBILDA.RPM_1150);
+        transferServo = hardwareMap.get(Servo.class, "TS");
+        transferMotor = new MotorEx(hardwareMap, "TRM", Motor.GoBILDA.RPM_312);
+
+
+        FLM = hardwareMap.get(DcMotorEx.class, "FLM");
+        FRM = hardwareMap.get(DcMotorEx.class, "FRM");
+        BLM = hardwareMap.get(DcMotorEx.class, "BLM");
+        BRM = hardwareMap.get(DcMotorEx.class, "BRM");
+
+
+        voltageSensor = hardwareMap.voltageSensor.iterator().next();
+        odo = hardwareMap.get(GoBildaPinpointDriver.class, "odo");
+    }
+
+    public MotorEx getTransferMotor() {
+        return transferMotor;
+    }
+
+    /*public Limelight3A getLimelight() {
+        return limelight;
+    }
+    */
+
+    public MotorEx getFlywheelMotor() {
+        return flywheelMotor;
+    }
+
+    public MotorEx getTurretMotor() {
+        return turretMotor;
+    }
+
+    public CRServo getPitchServo() {
+        return pitchServo;
+    }
+
+    public AnalogInput getPitchEncoder() {
+        return pitchEncoder;
+    }
+
+    public MotorEx getIntakeMotor() {
+        return intakeMotor;
+    }
+
+    public Servo getTransferServo() {
+        return transferServo;
+    }
+
+
+    public AnalogInput getTransferEncoder() {
+        return transferEncoder;
+    }
+
+
+    public VoltageSensor getVoltageSensor() {
+        return voltageSensor;
+    }
+
+    public GoBildaPinpointDriver getOdo() {
+        return odo;
+    }
+
+}
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Core\IntakeTransferHardwareMap.java ==========
+
+package org.firstinspires.ftc.teamcode.Core;
+
+
+import com.arcrobotics.ftclib.hardware.motors.Motor;
+import com.arcrobotics.ftclib.hardware.motors.MotorEx;
+
+import com.qualcomm.robotcore.hardware.AnalogInput;
+
+import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.Servo;
+
+public class IntakeTransferHardwareMap {
+    // shooter
+
+    private final MotorEx intakeMotor;
+
+    // Transfer
+    private final MotorEx transferMotor;
+    private final Servo transferServo;
+
+    private final Servo intakeServo;
+
+    private final AnalogInput transferEncoder;
+
+
+
+    public IntakeTransferHardwareMap (HardwareMap hardwareMap) {
+
+
+        intakeMotor = new MotorEx(hardwareMap, "IM", Motor.GoBILDA.RPM_1150);
+        transferMotor = new MotorEx(hardwareMap, "TRM", Motor.GoBILDA.RPM_312);
+        transferServo = hardwareMap.get(Servo.class, "TS");
+        intakeServo = hardwareMap.get(Servo.class, "IS");
+        transferEncoder = hardwareMap.get(AnalogInput.class, "TE");
+    }
+
+
+    public MotorEx getIntakeMotor() {
+        return intakeMotor;
+    }
+
+    public MotorEx getTransferMotor() {
+        return transferMotor;
+    }
+
+    public Servo getTransferServo() {
+        return transferServo;
+    }
+
+    public Servo getIntakeServo(){return intakeServo;}
+
+    public AnalogInput getTransferEncoder() {return transferEncoder;}
+
+
+}
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Core\Logger.java ==========
+
+package org.firstinspires.ftc.teamcode.Core;
+
+import com.acmerobotics.dashboard.FtcDashboard;
+import com.acmerobotics.dashboard.telemetry.MultipleTelemetry;
+
+import org.firstinspires.ftc.robotcore.external.Telemetry;
+
+
+public class Logger {
+    public static enum LogLevels {
+        DEBUG,
+        PRODUCTION,
+
+    }
+
+    private Telemetry telemetry;
+    private LogLevels state;
+
+
+    public Logger(Telemetry telemetry) {
+        this.telemetry = new MultipleTelemetry(telemetry, FtcDashboard.getInstance().getTelemetry());
+        telemetry.setDisplayFormat(Telemetry.DisplayFormat.HTML);
+        state = LogLevels.DEBUG;
+    }
+
+    public void log(String caption, Object data, LogLevels logLevel) {
+        switch (state) {
+            case DEBUG:
+                telemetry.addData(caption, data);
+                break;
+            case PRODUCTION:
+                if (logLevel == LogLevels.PRODUCTION) {
+                    telemetry.addData(caption, data);
+                }
+                break;
+        }
+    }
+
+    public void updateLoggingLevel(boolean D_Pad_Right) {
+        if (D_Pad_Right) {
+            if (state == LogLevels.PRODUCTION) {
+                state = LogLevels.DEBUG;
+                telemetry.addData("CURRENT LOGGER STATE", state);
+            } else if (state == LogLevels.DEBUG) {
+                telemetry.addData("CURRENT LOGGER STATE", state);
+                state = LogLevels.PRODUCTION;
+            }
+        }
+    }
+
+
+    public void print() {
+        telemetry.update();
+    }
+
+    public boolean DEBUG() {
+        return state == LogLevels.DEBUG;
+    }
+
+    public boolean PRODUCTION() {
+        return state == LogLevels.PRODUCTION;
+    }
+}
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Core\MechanumHardwareMap.java ==========
+
+package org.firstinspires.ftc.teamcode.Core;
+
+import com.arcrobotics.ftclib.hardware.motors.CRServo;
+import com.arcrobotics.ftclib.hardware.motors.Motor;
+import com.arcrobotics.ftclib.hardware.motors.MotorEx;
+
+import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
+import com.qualcomm.hardware.limelightvision.Limelight3A;
+import com.qualcomm.robotcore.hardware.AnalogInput;
+import com.qualcomm.robotcore.hardware.CRServoImplEx;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.hardware.VoltageSensor;
+
+public class MechanumHardwareMap {
+    // pinpoint
+
+    private GoBildaPinpointDriver odo;
+
+    // Drivetrain
+    private final DcMotor frontRightMotor;
+    private final DcMotor frontLeftMotor;
+    private final DcMotor backRightMotor;
+    private final DcMotor backLeftMotor;
+
+
+    public MechanumHardwareMap(HardwareMap hardwareMap) {
+
+        frontLeftMotor = hardwareMap.get(DcMotor.class, "FLM");
+        frontRightMotor = hardwareMap.get(DcMotor.class, "FRM");
+        backLeftMotor = hardwareMap.get(DcMotor.class, "BLM");
+        backRightMotor = hardwareMap.get(DcMotor.class, "BRM");
+        odo = hardwareMap.get(GoBildaPinpointDriver.class, "odo");
+    }
+
+    public DcMotor getFrontRightMotor() {
+        return frontRightMotor;
+    }
+
+    public DcMotor getFrontLeftMotor() {
+        return frontLeftMotor;
+    }
+
+    public DcMotor getBackRightMotor() {
+        return backRightMotor;
+    }
+
+    public DcMotor getBackLeftMotor() {
+        return backLeftMotor;
+    }
+
+    public GoBildaPinpointDriver getOdo() {
+        return odo;
+    }
+
+}
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Core\MotorWrapper.java ==========
+
+
+package org.firstinspires.ftc.teamcode.Core;
+
+import com.arcrobotics.ftclib.controller.PIDFController;
+import com.arcrobotics.ftclib.hardware.motors.Motor;
+import com.arcrobotics.ftclib.hardware.motors.MotorEx;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorSimple;
+
+import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
+
+public class MotorWrapper {
+    private final MotorEx motorEx;
+    private double lastReadVelocity;
+    private double lastReadPosition;
+    private double ratio;
+    private final double TICK_PER_REVOLUTION;
+
+    public MotorWrapper(MotorEx motorEx, boolean velocityControl, double ratio, boolean inverse) {
+        this(motorEx, velocityControl, ratio, inverse, (motorEx != null && motorEx.getCPR() > 0) ? motorEx.getCPR() : 145.1);
+    }
+
+    public MotorWrapper(MotorEx motorEx, boolean velocityControl, double ratio, boolean inverse, double ticksPerRev) {
+        this.motorEx = motorEx;
+        this.TICK_PER_REVOLUTION = ticksPerRev > 0 ? ticksPerRev : 145.1;
+        if (velocityControl && motorEx != null) {
+            motorEx.setRunMode(Motor.RunMode.VelocityControl);
+
+            if (inverse) {
+                motorEx.motor.setDirection(DcMotorSimple.Direction.REVERSE);
+            }
+        }
+        this.ratio = ratio;
+    }
+
+
+    // POWER
+
+    /**
+     * Description: The set method is a wrapper of the motor set method
+     *
+     * @param : the power to set the motor at
+     */
+
+    public void set(double power) {
+        motorEx.set(power);
+    }
+
+    public double get() {
+        return motorEx.get();
+    }
+
+    // VELOCITY
+
+    /**
+     * Description: The following method reads the encoder to get velocity of the motor
+     *
+     * @return: the velocity that is just read
+     */
+
+    public void readVelocity() {
+        lastReadVelocity = motorEx.getCorrectedVelocity();
+    }
+
+
+    /**
+     * Description: The following method gets the velocity of the motor that was last read
+     *
+     * @return: the velocity that was read before
+     */
+
+    public double getVelocity() {
+        return lastReadVelocity;
+    }
+
+    public double getRPM() {
+        return (lastReadVelocity * 60.0) / TICK_PER_REVOLUTION;
+    }
+
+    public void setVelocity(double targetVelocity) {
+        motorEx.setVelocity(targetVelocity);
+    }
+
+    public void setRPM(double targetRPM) {
+        double targetTicksPerSec = (targetRPM * TICK_PER_REVOLUTION) / 60.0;
+        motorEx.setVelocity(targetTicksPerSec);
+    }
+
+    public void setVelocityConstants(double vF, double vP, double vI, double vD) {
+        motorEx.setVeloCoefficients(vP, vI, vD);
+        motorEx.setFeedforwardCoefficients(0, vF);
+    }
+
+    public void setVelocityConstants(double p, double i, double d, double kS, double kV, double kA) {
+        motorEx.setVeloCoefficients(p, i, d);
+        motorEx.setFeedforwardCoefficients(kS, kV, kA);
+    }
+
+    // POSITION
+
+    public void readPosition() {
+        lastReadPosition = (motorEx.getCurrentPosition() / TICK_PER_REVOLUTION) * 360;
+    }
+
+    public double getTicksPerRev() {
+        return TICK_PER_REVOLUTION;
+    }
+
+    public double readandGetPosTicks() {
+        return motorEx.getCurrentPosition();
+    }
+
+    public double getAngle() {
+        return lastReadPosition;
+    }
+
+    public double getScaledPos() {
+        return lastReadPosition * ratio;
+    }
+
+    public double getCurrent() {
+        return motorEx.motorEx.getCurrent(CurrentUnit.AMPS);
+    }
+
+    public void resetEncoder() {
+        motorEx.stopAndResetEncoder();
+    }
+
+}
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Core\NewAxonServo.java ==========
+
+package org.firstinspires.ftc.teamcode.Core;
+
+
+import com.arcrobotics.ftclib.hardware.motors.CRServo;
+import com.qualcomm.robotcore.hardware.AnalogInput;
+
+public class NewAxonServo {
+    private CRServo axon;
+    private AnalogInput encoder;
+    private double lastReadPosition;
+    private double sign = 1;
+    private double encoderOffset;
+    private double inverseEncoderOffset;
+    private double ratio;
+
+    public NewAxonServo(CRServo axon, AnalogInput encoder, boolean inversePower, boolean inverseEncoder, double encoderOffset, double ratio) {
+        this.axon = axon;
+        this.encoder = encoder;
+        if (inversePower) {
+            sign = -1;
+        }
+        if (inverseEncoder) {
+            inverseEncoderOffset = 360;
+        }
+
+        this.encoderOffset = encoderOffset;
+        this.ratio = ratio;
+    }
+
+    public void set(double power) {
+        axon.set(power * sign);
+    }
+
+    public double get() {
+        return axon.get() * sign;
+    }
+
+    public void readPos() {
+
+        lastReadPosition = (Math.abs(inverseEncoderOffset - (((encoder.getVoltage() / 3.3 * 360) + encoderOffset))));
+    }
+
+    public double readAndGetVoltage() {
+        return encoder.getVoltage();
+    }
+
+    public double readAndGetRawPos() {
+        return (encoder.getVoltage() / 3.3);
+    }
+
+    public double getServoAngle() {
+        return lastReadPosition;
+    }
+
+    // equal to mechanism angle
+    public double getScaledPos() {
+        return (lastReadPosition*ratio);
+    }
+
+    public void setEncoderOffset(double offset) {
+        this.encoderOffset = offset;
+    }
+}
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Core\NewHardwareMap.java ==========
+
+package org.firstinspires.ftc.teamcode.Core;
+
+import com.arcrobotics.ftclib.hardware.motors.CRServo;
+import com.arcrobotics.ftclib.hardware.motors.Motor;
+import com.arcrobotics.ftclib.hardware.motors.MotorEx;
+
+import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
+import com.qualcomm.hardware.limelightvision.Limelight3A;
+import com.qualcomm.robotcore.hardware.AnalogInput;
+import com.qualcomm.robotcore.hardware.CRServoImplEx;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.hardware.VoltageSensor;
+
+public class NewHardwareMap {
+    // pinpoint
+
+    private GoBildaPinpointDriver odo;
+
+    // Drivetrain
+    private final DcMotor frontRightMotor;
+    private final DcMotor frontLeftMotor;
+    private final DcMotor backRightMotor;
+    private final DcMotor backLeftMotor;
+
+
+    // shooter
+    private final MotorEx flywheelMotor;
+    private final MotorEx turretMotor;
+    private final CRServo pitchServo;
+    private final AnalogInput pitchEncoder;
+    private final Limelight3A limelight;
+
+    //intake
+    private final MotorEx intakeMotor;
+
+    // Transfer
+    private final Servo transferServo;
+    private final AnalogInput transferEncoder;
+
+    private VoltageSensor voltageSensor;
+
+
+    public NewHardwareMap(HardwareMap hardwareMap) {
+
+        frontLeftMotor = hardwareMap.get(DcMotor.class, "FLM");
+        frontRightMotor = hardwareMap.get(DcMotor.class, "FRM");
+        backLeftMotor = hardwareMap.get(DcMotor.class, "BLM");
+        backRightMotor = hardwareMap.get(DcMotor.class, "BRM");
+
+        flywheelMotor = new MotorEx(hardwareMap, "FM", Motor.GoBILDA.BARE);
+        flywheelMotor.setZeroPowerBehavior(Motor.ZeroPowerBehavior.FLOAT);
+        turretMotor = new MotorEx(hardwareMap, "TM", Motor.GoBILDA.RPM_1150); // TODO: get right RPM
+        pitchServo = new CRServo(hardwareMap, "PS");
+        pitchEncoder = hardwareMap.get(AnalogInput.class, "PE");
+        transferEncoder = hardwareMap.get(AnalogInput.class, "TE");
+        limelight = hardwareMap.get(Limelight3A.class, "limelight");
+
+        intakeMotor = new MotorEx(hardwareMap, "IM", Motor.GoBILDA.RPM_1150);
+        transferServo = hardwareMap.get(Servo.class, "TS");
+
+
+        voltageSensor = hardwareMap.voltageSensor.iterator().next();
+        odo = hardwareMap.get(GoBildaPinpointDriver.class, "odo");
+    }
+
+    public DcMotor getFrontRightMotor() {
+        return frontRightMotor;
+    }
+
+    public DcMotor getFrontLeftMotor() {
+        return frontLeftMotor;
+    }
+
+    public DcMotor getBackRightMotor() {
+        return backRightMotor;
+    }
+
+    public DcMotor getBackLeftMotor() {
+        return backLeftMotor;
+    }
+
+    public Limelight3A getLimelight() {
+        return limelight;
+    }
+
+    public MotorEx getFlywheelMotor() {
+        return flywheelMotor;
+    }
+
+    public MotorEx getTurretMotor() {
+        return turretMotor;
+    }
+
+    public CRServo getPitchServo() {
+        return pitchServo;
+    }
+
+    public AnalogInput getPitchEncoder() {
+        return pitchEncoder;
+    }
+
+    public MotorEx getIntakeMotor() {
+        return intakeMotor;
+    }
+
+    public Servo getTransferServo() {
+        return transferServo;
+    }
+
+
+    public AnalogInput getTransferEncoder() {
+        return transferEncoder;
+    }
+
+
+    public VoltageSensor getVoltageSensor() {
+        return voltageSensor;
+    }
+
+    public GoBildaPinpointDriver getOdo() {
+        return odo;
+    }
+
+}
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Core\NewIntakeTransferHWmap.java ==========
+
+package org.firstinspires.ftc.teamcode.Core;
+
+import com.arcrobotics.ftclib.hardware.motors.CRServo;
+import com.arcrobotics.ftclib.hardware.motors.Motor;
+import com.arcrobotics.ftclib.hardware.motors.MotorEx;
+
+import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
+import com.qualcomm.hardware.limelightvision.Limelight3A;
+import com.qualcomm.robotcore.hardware.AnalogInput;
+import com.qualcomm.robotcore.hardware.CRServoImplEx;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.hardware.VoltageSensor;
+
+public class NewIntakeTransferHWmap {
+    // pinpoint
+
+    private GoBildaPinpointDriver odo;
+
+    // shooter
+    private final MotorEx flywheelMotor;
+/*    private final MotorEx turretMotor;
+    private final CRServo pitchServo;
+    private final AnalogInput pitchEncoder;*/
+
+    //intake
+    private final MotorEx intakeMotor;
+
+    // Transfer
+    private final MotorEx transferMotor;
+    private final Servo transferServo;
+
+    // Front Left Module Hardware
+    public DcMotorEx FLM;
+    public CRServoImplEx FLS;
+    public AnalogInput FLE;
+
+    // Front Right Module Hardware
+    public DcMotorEx FRM;
+    public CRServoImplEx FRS;
+    public AnalogInput FRE;
+
+    // Back Right Module Hardware
+    public DcMotorEx BRM;
+    public CRServoImplEx BRS;
+    public AnalogInput BRE;
+
+    // Back Left Module Hardware
+    public DcMotorEx BLM;
+    public CRServoImplEx BLS;
+    public AnalogInput BLE;
+
+    private VoltageSensor voltageSensor;
+
+
+    public NewIntakeTransferHWmap(HardwareMap hardwareMap) {
+        flywheelMotor = new MotorEx(hardwareMap, "FM", Motor.GoBILDA.BARE);
+        flywheelMotor.setZeroPowerBehavior(Motor.ZeroPowerBehavior.FLOAT);
+        // turretMotor = new MotorEx(hardwareMap, "TM", Motor.GoBILDA.RPM_1150); // TODO: get right RPM
+        // pitchServo = new CRServo(hardwareMap, "PS");
+        // pitchEncoder = hardwareMap.get(AnalogInput.class, "PE");
+
+        intakeMotor = new MotorEx(hardwareMap, "IM", Motor.GoBILDA.RPM_1150);
+        transferServo = hardwareMap.get(Servo.class, "TS");
+        transferMotor = new MotorEx(hardwareMap, "TRM", Motor.GoBILDA.RPM_312);
+    }
+
+    public MotorEx getTransferMotor() {
+        return transferMotor;
+    }
+
+    public MotorEx getFlywheelMotor() {
+        return flywheelMotor;
+    }
+
+/*    public MotorEx getTurretMotor() {
+        return turretMotor;
+    }
+
+    public CRServo getPitchServo() {
+        return pitchServo;
+    }
+
+    public AnalogInput getPitchEncoder() {
+        return pitchEncoder;
+    }*/
+
+    public MotorEx getIntakeMotor() {
+        return intakeMotor;
+    }
+
+    public Servo getTransferServo() {
+        return transferServo;
+    }
+}
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Core\OldPinpoint.java ==========
+
+package org.firstinspires.ftc.teamcode.Core;
+
+import com.acmerobotics.dashboard.config.Config;
+import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
+
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
+import org.firstinspires.ftc.teamcode.Core.HWMap;
+import org.firstinspires.ftc.teamcode.Core.RobotSettings;
+
+@Config
+public class OldPinpoint {  // TODO: add junit
+    GoBildaPinpointDriver odo;
+    Pose2D pos;
+    public double x, y, heading;
+    public static double Xoffset, Yoffset;
+    private RobotSettings robotSettings;
+
+
+
+    public OldPinpoint(MechanumHardwareMap hwMap, RobotSettings robotSettings, boolean isAuto) {
+        odo = hwMap.getOdo();
+        this.robotSettings = robotSettings;
+        Xoffset = -132.5; Yoffset = 14.075;
+        odo.setOffsets(Xoffset, Yoffset, DistanceUnit.MM);
+        odo.setEncoderResolution(GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
+        odo.setEncoderDirections( GoBildaPinpointDriver.EncoderDirection.FORWARD,  GoBildaPinpointDriver.EncoderDirection.FORWARD);
+
+        // odo.resetPosAndIMU();
+
+        // Pose2D pose2D = new Pose2D(DistanceUnit.METER, 0, 0.0, AngleUnit.DEGREES, 0.0);
+        /* if (isAuto) {*/
+        odo.setPosition(robotSettings.startPosState.getPose2D());
+        //}
+
+        update();
+    }
+
+    public boolean pinpointReady() {
+        return odo.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY;
+    }
+
+    public void update() {
+        odo.update();
+        pos = odo.getPosition();
+        x = pos.getX(DistanceUnit.METER);
+        y= pos.getY(DistanceUnit.METER);
+        heading = pos.getHeading(AngleUnit.DEGREES);
+    }
+
+    public Pose2D getPos() {
+        return pos;
+    }
+
+    public double getHeading() {
+        return heading;
+    }
+
+
+    public double getX() {
+        return x;
+    }
+
+
+    public double getY() {
+        return y;
+    }
+
+    public void resetIMU() {
+        if(robotSettings.alliance == RobotSettings.Alliance.RED){
+            odo.setPosition(new Pose2D(DistanceUnit.METER, 1.64, 0.16, AngleUnit.DEGREES, 180));
+        } else{
+            odo.setPosition(new Pose2D(DistanceUnit.METER, 1.64, -0.16, AngleUnit.DEGREES, 180));
+        }
+    }
+
+    public void resetPos() {
+        odo.setPosition(new Pose2D(DistanceUnit.METER,1.2,0,AngleUnit.DEGREES,heading));
+    }
+
+    public double getGoalDistance() {
+        return Math.sqrt(Math.pow((robotSettings.alliance.getGoalPos().getX(DistanceUnit.METER) - x), 2) + Math.pow((robotSettings.alliance.getGoalPos().getY(DistanceUnit.METER) - y), 2));
+    }
+
+    public void setPosition(Pose2D pose2D) {
+        odo.setPosition(pose2D);
+        odo.update();
+    }
+
+    /*public double getGoalHeading() {
+        double error;
+        if(MainAuto.ALLIANCE.equals("RED")) {
+            error = RED_GOAL_POS.getHeading(AngleUnit.DEGREES) - heading;
+        }
+        else {
+            error = BLUE_GOAL_POS.getHeading(AngleUnit.DEGREES) - heading;
+        }
+        if (Math.signum(error) != Math.signum(getHeadingErrorTrig())) {
+            error = -error;
+        }
+        return error;
+
+    }
+*/
+    public double getHeadingErrorTrig() {
+        double targetAngle;
+        targetAngle = Math.toDegrees(Math.atan2((robotSettings.alliance.getGoalPos().getY(DistanceUnit.METER) - y), (robotSettings.alliance.getGoalPos().getX(DistanceUnit.METER) - x)));
+
+        double error = targetAngle - heading;
+
+        if(error <= -180) {
+            error += 360;
+        }
+        else if (error >= 180) {
+            error -= 360;
+        }
+       /* error = -error;
+        error = 360 - error;*/
+        return error;
+    }
+
+}
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Core\OldPinpointTest.java ==========
+
+package org.firstinspires.ftc.teamcode.Test;
+
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.hardware.HardwareMap;
+
+import org.firstinspires.ftc.teamcode.Core.MechanumHardwareMap;
+import org.firstinspires.ftc.teamcode.Core.NewHardwareMap;
+import org.firstinspires.ftc.teamcode.Core.OldPinpoint;
+import org.firstinspires.ftc.teamcode.Core.Pinpoint;
+import org.firstinspires.ftc.teamcode.Core.HWMap;
+import org.firstinspires.ftc.teamcode.Core.RobotSettings;
+
+
+@TeleOp(group = "Drivetrain", name = "Old Pinpoint")
+public class OldPinpointTest extends LinearOpMode {
+
+    public MechanumHardwareMap mechanumHardwareMap;
+    public OldPinpoint pinpoint;
+    private RobotSettings robotSettings;
+
+    @Override
+    public void runOpMode() {
+        mechanumHardwareMap = new MechanumHardwareMap(hardwareMap);
+        pinpoint = new OldPinpoint(mechanumHardwareMap, robotSettings, false);
+
+        waitForStart();
+
+        while (opModeIsActive()) {
+            pinpoint.update();
+            telemetry.addData("X pos", pinpoint.getX());
+            telemetry.addData("Y pos", pinpoint.getY());
+            telemetry.addData("Heading", pinpoint.getHeading());
+            telemetry.update();
+        }
+    }
+}
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Core\Pinpoint.java ==========
+
+package org.firstinspires.ftc.teamcode.Core;
+
+import com.acmerobotics.dashboard.config.Config;
+
+import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
+import com.qualcomm.robotcore.util.ElapsedTime;
+
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
+
+@Config
+public class Pinpoint {
+    public RobotSettings robotSettings;
+    GoBildaPinpointDriver odo;
+    Pose2D pos;
+    private Pose2D pendingPose = null;
+    private boolean poseSent = false;
+    private int loopsSinceSent = 0;
+    private final ElapsedTime goodFor = new ElapsedTime();
+    private boolean readingGood = false;
+    private int timesSent = 0;
+    private final ElapsedTime sinceInit = new ElapsedTime();
+
+    public static double VERIFY_TIME = 0.5;
+    public static double RESET_SETTLE_TIME = 0.5;
+
+    public static double JUMP_DISTANCE = 12;
+    public static double JUMP_HEADING = 90;
+    private int skipJumpCheck = 0;
+    private boolean hasReading = false;
+    private int jumpCount = 0;
+    private String lastJump = "none";
+    private int badReads = 0;
+
+
+    public double x;
+    public double y;
+    public double heading;
+    public static double Xoffset = -6.30;
+    public static double YOffset = -0.55;
+
+
+/*    Pose convertedPose = new Pose(
+            y + 72,
+            72 - x,
+
+            heading - Math.PI / 2
+    );*/
+
+
+    public Pinpoint(MechanumHardwareMap mechanumHardwareMap) {
+        odo = mechanumHardwareMap.getOdo();
+        odo.setOffsets(Xoffset, YOffset, DistanceUnit.INCH);
+        odo.setEncoderResolution(GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
+        odo.setEncoderDirections(GoBildaPinpointDriver.EncoderDirection.FORWARD, GoBildaPinpointDriver.EncoderDirection.FORWARD);
+        robotSettings = RobotSettings.load();
+        odo.resetPosAndIMU();
+        sinceInit.reset();
+    }
+
+    public void update() {
+        if (pendingPose != null && !poseSent && sinceInit.seconds() > RESET_SETTLE_TIME
+                && odo.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY) {
+            odo.setPosition(pendingPose);
+            poseSent = true;
+            loopsSinceSent = 0;
+            readingGood = false;
+            timesSent++;
+        }
+        odo.update();
+        if (odo.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.FAULT_BAD_READ) {
+            badReads++;
+            return;
+        }
+        pos = odo.getPosition();
+        double newX = pos.getX(DistanceUnit.INCH);
+        double newY = pos.getY(DistanceUnit.INCH);
+        double newHeading = pos.getHeading(AngleUnit.DEGREES);
+
+        if (pendingPose != null && poseSent) {
+            loopsSinceSent++;
+            boolean matches = Math.hypot(newX - pendingPose.getX(DistanceUnit.INCH), newY - pendingPose.getY(DistanceUnit.INCH)) < 1
+                    && Math.abs(AngleUnit.normalizeDegrees(newHeading - pendingPose.getHeading(AngleUnit.DEGREES))) < 2
+                    && odo.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY;
+            if (matches) {
+                if (!readingGood) goodFor.reset();
+                readingGood = true;
+                if (goodFor.seconds() >= VERIFY_TIME) {
+                    pendingPose = null;
+                    skipJumpCheck = 1;
+                }
+            } else {
+                readingGood = false;
+                if (loopsSinceSent > 3) poseSent = false;
+            }
+        }
+
+        if (pendingPose == null && skipJumpCheck > 0) {
+            skipJumpCheck--;
+        } else if (pendingPose == null && hasReading) {
+            double moved = Math.hypot(newX - x, newY - y);
+            double turned = Math.abs(AngleUnit.normalizeDegrees(newHeading - heading));
+            if (moved > JUMP_DISTANCE || turned > JUMP_HEADING) {
+                jumpCount++;
+                lastJump = String.format("%.1f, %.1f, %.0f -> %.1f, %.1f, %.0f at %.1f s after init, status %s",
+                        x, y, heading, newX, newY, newHeading, sinceInit.seconds(), odo.getDeviceStatus());
+            }
+        }
+
+        x = newX;
+        y = newY;
+        heading = newHeading;
+        hasReading = true;
+    }
+
+    public String getStatus() {
+        return odo.getDeviceStatus().toString();
+    }
+
+    public int getTimesSent() {
+        return timesSent;
+    }
+
+    public int getBadReads() {
+        return badReads;
+    }
+
+    public int getJumpCount() {
+        return jumpCount;
+    }
+
+    public String getLastJump() {
+        return lastJump;
+    }
+
+    public double getHeading() {
+        return heading;
+    }
+
+    public double getX() {
+        return x;
+    }
+
+    public double getY() {
+        return y;
+    }
+
+    public Pose2D getPos() {
+        return pos;
+    }
+
+    public void setPosition(Pose2D pose) {
+        pendingPose = pose;
+        poseSent = false;
+        readingGood = false;
+    }
+
+    public boolean positionSet() {
+        return pendingPose == null;
+    }
+
+    public void resetIMU() {
+        odo.setPosition(new Pose2D(DistanceUnit.INCH, 141.5, 0, AngleUnit.DEGREES, 0));
+    }
+
+    // NEW COORDINATE SYSTEM
+
+    // public double x;
+    // public double y;
+    // public double heading;
+    // Pose convertedPose;
+
+    // public Pinpoint(HWMap hwMap) {
+    //     odo = hwMap.getOdo();
+    //     odo.setOffsets(Xoffset, YOffset, DistanceUnit.MM);
+    //     odo.setEncoderResolution(GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
+    //     odo.setEncoderDirections(GoBildaPinpointDriver.EncoderDirection.FORWARD, GoBildaPinpointDriver.EncoderDirection.FORWARD);
+    //     robotSettings = RobotSettings.load();
+    //
+    //     // Initialize position values after odo is set up
+    //     pos = odo.getPosition();
+    //     x = pos.getX(DistanceUnit.INCH);
+    //     y = pos.getY(DistanceUnit.INCH);
+    //     heading = pos.getHeading(AngleUnit.RADIANS);
+    //     convertedPose = new Pose(
+    //             y + 72,
+    //             72 - x,
+    //             heading - Math.PI / 2
+    //     );
+    // }
+
+    // public void update() {
+    //     odo.update();
+    //     pos = odo.getPosition();
+    //     x = pos.getX(DistanceUnit.INCH);
+    //     y = pos.getY(DistanceUnit.INCH);
+    //     heading = pos.getHeading(AngleUnit.RADIANS);
+    //     convertedPose = new Pose(
+    //             y + 72,
+    //             72 - x,
+    //             heading - Math.PI / 2
+    //     );
+    // }
+    //
+
+}
+
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Core\PinpointHwMap.java ==========
+
+package org.firstinspires.ftc.teamcode.Core;
+
+import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
+import com.qualcomm.robotcore.hardware.AnalogInput;
+import com.qualcomm.robotcore.hardware.CRServoImplEx;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.VoltageSensor;
+
+public class PinpointHwMap {
+    // pinpoint
+
+    private GoBildaPinpointDriver odo;
+
+    // shooter
+
+    // Front Left Module Hardware
+    public DcMotorEx FLM;
+    public CRServoImplEx FLS;
+    public AnalogInput FLE;
+
+    // Front Right Module Hardware
+    public DcMotorEx FRM;
+    public CRServoImplEx FRS;
+    public AnalogInput FRE;
+
+    // Back Right Module Hardware
+    public DcMotorEx BRM;
+    public CRServoImplEx BRS;
+    public AnalogInput BRE;
+
+    // Back Left Module Hardware
+    public DcMotorEx BLM;
+    public CRServoImplEx BLS;
+    public AnalogInput BLE;
+
+    private VoltageSensor voltageSensor;
+
+
+    public PinpointHwMap(HardwareMap hardwareMap) {
+
+        FLM = hardwareMap.get(DcMotorEx.class, "FLM");
+        FRM = hardwareMap.get(DcMotorEx.class, "FRM");
+        BLM = hardwareMap.get(DcMotorEx.class, "BLM");
+        BRM = hardwareMap.get(DcMotorEx.class, "BRM");
+
+        FLS = hardwareMap.get(CRServoImplEx.class, "FLS");
+        FRS = hardwareMap.get(CRServoImplEx.class, "FRS");
+        BLS = hardwareMap.get(CRServoImplEx.class, "BLS");
+        BRS = hardwareMap.get(CRServoImplEx.class, "BRS");
+
+        FLE = hardwareMap.get(AnalogInput.class, "FLE");
+        FRE = hardwareMap.get(AnalogInput.class, "FRE");
+        BLE = hardwareMap.get(AnalogInput.class, "BLE");
+        BRE = hardwareMap.get(AnalogInput.class, "BRE");
+
+        voltageSensor = hardwareMap.voltageSensor.iterator().next();
+        odo = hardwareMap.get(GoBildaPinpointDriver.class, "odo");
+    }
+
+    public VoltageSensor getVoltageSensor() {
+        return voltageSensor;
+    }
+
+    public GoBildaPinpointDriver getOdo() {
+        return odo;
+    }
+
+}
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Core\RobotSettings.java ==========
+
+package org.firstinspires.ftc.teamcode.Core;
+
+import com.acmerobotics.dashboard.config.Config;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
+import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
+
+import java.io.File;
+import java.io.FileReader;
+import java.io.FileWriter;
+
+//odo offsets: (horizontal: 150.781mm, vertical: 43.563mm),
+//center of robot to center line: 187.176 + 220
+//center of robot to the wall: 260.35474
+//middle of frame to middle of cell: 323.85mm
+//pivot to middle of cell: 509.501mm
+
+// inches, 0,0 = field center, +X away from the audience, +Y toward red, heading 0 = facing the back wall
+@Config
+public class RobotSettings {
+    public static double HIVE_Y = 12.75;
+    public static double CELL_X = 12.6;
+
+    public static double ROBOT_HALF_LENGTH = 10.25;
+    public static double START_Y = 24;
+    public static double START_HEADING = 180;
+
+    public enum Alliance {
+        RED(1, Cell.AUDIENCE_SIDE),
+        BLUE(-1, Cell.FAR_SIDE);
+
+        private final int side;
+        private final Cell startUpCell;
+
+        Alliance(int side, Cell startUpCell) {
+            this.side = side;
+            this.startUpCell = startUpCell;
+        }
+
+        public Pose2D getCell(Cell cell) {
+            double x = cell == Cell.AUDIENCE_SIDE ? -CELL_X : CELL_X;
+            return new Pose2D(DistanceUnit.INCH, x, side * HIVE_Y, AngleUnit.DEGREES, 0);
+        }
+
+        public Cell startUpCell() {
+            return startUpCell;
+        }
+
+        public Pose2D getGoalPos() {
+            return getCell(startUpCell);
+        }
+    }
+
+    public enum Cell {
+        AUDIENCE_SIDE,
+        FAR_SIDE;
+
+        public Cell other() {
+            return this == AUDIENCE_SIDE ? FAR_SIDE : AUDIENCE_SIDE;
+        }
+    }
+
+    public enum DistanceMethod {
+        LIMELIGHT_ONLY,
+        PINPOINT_ONLY,
+        LIMELIGHT_AND_PINPOINT
+    }
+
+    public enum StartPos {
+        RED_AUDIENCE_WALL(Alliance.RED),
+        BLUE_BACK_WALL(Alliance.BLUE);
+
+        private final Alliance alliance;
+
+        StartPos(Alliance alliance) {
+            this.alliance = alliance;
+        }
+
+        public Alliance getAlliance() {
+            return alliance;
+        }
+
+        public Pose2D getPose2D() {
+            double x = 72 - ROBOT_HALF_LENGTH;
+            if (alliance == Alliance.RED) {
+                return new Pose2D(DistanceUnit.INCH, -x, START_Y, AngleUnit.DEGREES, START_HEADING);
+            }
+            return new Pose2D(DistanceUnit.INCH, x, -START_Y, AngleUnit.DEGREES, AngleUnit.normalizeDegrees(START_HEADING + 180));
+        }
+
+        public static StartPos forAlliance(Alliance alliance) {
+            for (StartPos pos : values()) {
+                if (pos.alliance == alliance) return pos;
+            }
+            return RED_AUDIENCE_WALL;
+        }
+    }
+
+    public Alliance alliance;
+    public DistanceMethod distanceMethod;
+    public StartPos startPosState;
+
+    private static final String FILENAME = "RobotSettings.json";
+
+    public RobotSettings() {
+        alliance = Alliance.RED;
+        distanceMethod = DistanceMethod.PINPOINT_ONLY;
+        startPosState = StartPos.RED_AUDIENCE_WALL;
+    }
+
+    public void save() {
+        File file = AppUtil.getInstance().getSettingsFile(FILENAME);
+        Gson gson = new GsonBuilder().setPrettyPrinting().create();
+        try (FileWriter writer = new FileWriter(file)) {
+            gson.toJson(this, writer);
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    public static RobotSettings load() {
+        RobotSettings defaults = new RobotSettings();
+        File file = AppUtil.getInstance().getSettingsFile(FILENAME);
+        try (FileReader reader = new FileReader(file)) {
+            RobotSettings loaded = new Gson().fromJson(reader, RobotSettings.class);
+            if (loaded == null) return defaults;
+            if (loaded.alliance == null) loaded.alliance = defaults.alliance;
+            if (loaded.distanceMethod == null) loaded.distanceMethod = defaults.distanceMethod;
+            if (loaded.startPosState == null || loaded.startPosState.getAlliance() != loaded.alliance) {
+                loaded.startPosState = StartPos.forAlliance(loaded.alliance);
+            }
+            return loaded;
+        } catch (Exception e) {
+            return defaults;
+        }
+    }
+}
+
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Core\ServoWrapper.java ==========
+
+package org.firstinspires.ftc.teamcode.Core;
+
+import com.qualcomm.robotcore.hardware.Servo;
+
+
+public class ServoWrapper {
+    private final Servo servo;
+
+    public ServoWrapper(Servo servo) {
+        this.servo = servo;
+    }
+
+    public void setPosition(double position) {
+        servo.setPosition(position);
+    }
+
+    public double getPosition() {
+        return servo.getPosition();
+    }
+}
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Intake\IntakeFSM.java ==========
+
+package org.firstinspires.ftc.teamcode.Intake;
+
+import org.firstinspires.ftc.robotcore.external.Telemetry;
+import org.firstinspires.ftc.teamcode.Core.Logger;
+import org.firstinspires.ftc.teamcode.Core.NewIntakeTransferHWmap;
+import org.firstinspires.ftc.teamcode.Transfer.TransferFSM;
+
+
+public class IntakeFSM {
+
+
+    enum State {
+        RAMPING_UP_TO_INTAKE,
+        RAMPING_UP_TO_EJECT,
+        STOPPING,
+        READY_TO_INTAKE,
+        EJECTING,
+        STOPPED
+    }
+
+    private RollerFSM Roller;
+    private State currentState = State.RAMPING_UP_TO_INTAKE;
+    private Telemetry telemetry;
+    Logger logger;
+
+    public IntakeFSM(NewIntakeTransferHWmap hardwareMap, Telemetry telemetry, TransferFSM transferFSM) {
+        Roller = new RollerFSM(hardwareMap, telemetry);
+        this.telemetry = telemetry;
+    }
+
+    public void updateState(boolean YPress, boolean D_Pad_Left_Press) {
+        Roller.updateState();
+        findTargetState(YPress, D_Pad_Left_Press);
+        switch (currentState) {
+            case RAMPING_UP_TO_EJECT:
+                Roller.eject();
+                if (Roller.EJECTING()) {
+                    currentState = State.EJECTING;
+                }
+                break;
+
+            case RAMPING_UP_TO_INTAKE:
+                Roller.intake();
+                if (Roller.INTAKING()) {
+                    currentState = State.READY_TO_INTAKE;
+                }
+                break;
+
+            case STOPPING:
+                Roller.stop();
+                if (Roller.STOPPED()) {
+                    currentState = State.STOPPED;
+                }
+                break;
+        }
+        telemetry.addData("Current State ", currentState);
+
+    }
+
+    public void findTargetState(boolean YPress, boolean D_Pad_Left_Press) {
+
+        if (YPress && (currentState == State.READY_TO_INTAKE || currentState == State.STOPPED)) {
+            currentState = State.RAMPING_UP_TO_EJECT;
+        } else if (YPress && currentState == State.EJECTING) {
+            currentState = State.RAMPING_UP_TO_INTAKE;
+        }
+
+        if (D_Pad_Left_Press && (currentState == State.READY_TO_INTAKE || currentState == State.EJECTING)) {
+            currentState = State.STOPPING;
+        } else if (D_Pad_Left_Press && currentState == State.STOPPED) {
+            currentState = State.RAMPING_UP_TO_INTAKE;
+        }
+    }
+
+/*    public void log() {
+        logger.log("Intake Current State ", currentState, Logger.LogLevels.DEBUG);
+        Roller.log();
+    }*/
+}
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Intake\RollerFSM.java ==========
+
+package org.firstinspires.ftc.teamcode.Intake;
+
+import com.acmerobotics.dashboard.config.Config;
+
+import org.firstinspires.ftc.robotcore.external.Telemetry;
+import org.firstinspires.ftc.teamcode.Core.Logger;
+import org.firstinspires.ftc.teamcode.Core.MotorWrapper;
+import org.firstinspires.ftc.teamcode.Core.NewIntakeTransferHWmap;
+
+
+@Config
+public class RollerFSM {
+
+    public static State State;
+    private final MotorWrapper intakeMotor;
+    public static double kS = 0, kV = 1.5, kA = 0;
+    public static double p = 0.15, i = 0, d = 0;
+    private double currentVelocity;
+    public static double targetVelocity = 2790;
+    public static double stoppingTargetVelocity = 0;
+    public static double intakingTargetVelocity = 2790;
+    public static double ejectingTargetVelocity = -1400;
+
+    private Logger logger;
+
+    public enum State {
+        STOPPED,
+        INTAKING,
+        EJECTING,
+    }
+
+    public RollerFSM(NewIntakeTransferHWmap hwMap, Telemetry telemetry) {
+        intakeMotor = new MotorWrapper(hwMap.getIntakeMotor(), true, 1, true);
+        State = State.INTAKING;
+        this.logger = logger;
+    }
+
+    public void updateState() {
+
+        if (currentVelocity == 0) {
+            State = State.STOPPED;
+        }
+
+        if (currentVelocity > 50) {
+            State = State.INTAKING;
+        }
+
+        if (currentVelocity < 0) {
+            State = State.EJECTING;
+        }
+
+        intakeMotor.readVelocity();
+        intakeMotor.setVelocityConstants(p, i, d, kS, kV, kA);
+        updatePID();
+    }
+
+    public void updatePID() {
+        currentVelocity = intakeMotor.getVelocity();
+        intakeMotor.setVelocity(targetVelocity);
+    }
+
+    public boolean STOPPED() {
+        return State == State.STOPPED;
+    }
+
+    public boolean INTAKING() {
+        return State == State.INTAKING;
+    }
+
+    public boolean EJECTING() {
+        return State == State.EJECTING;
+    }
+
+    public void stop() {
+        targetVelocity = stoppingTargetVelocity;
+    }
+
+    public void intake() {
+        targetVelocity = intakingTargetVelocity;
+    }
+
+    public void eject() {
+        targetVelocity = ejectingTargetVelocity;
+    }
+
+    public void log() {
+        logger.log("Roller FSM State ", State, Logger.LogLevels.DEBUG);
+        logger.log("Current Velocity ", currentVelocity, Logger.LogLevels.DEBUG);
+        logger.log("Target Velocity ", targetVelocity, Logger.LogLevels.DEBUG);
+        logger.log("Intake motor current ", intakeMotor.getCurrent(), Logger.LogLevels.DEBUG);
+    }
+}
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Intake\testClasses\IntakeTest.java ==========
+
+package org.firstinspires.ftc.teamcode.Test;
+
+
+import com.acmerobotics.dashboard.FtcDashboard;
+import com.acmerobotics.dashboard.config.Config;
+import com.acmerobotics.dashboard.telemetry.MultipleTelemetry;
+import com.arcrobotics.ftclib.hardware.motors.Motor;
+import com.arcrobotics.ftclib.hardware.motors.MotorEx;
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+
+@TeleOp(group = "Intake Transfer", name = "Roller")
+@Config
+public class IntakeTest extends LinearOpMode {
+
+    private MotorEx intakeMotor;
+    public static double p = 0.5, i = 0, d = 0;
+    private double currentVelocity;
+    public static double targetVelocity;
+    public static final double TICKS_PER_ROT = 145.1;
+    public static double kS = 0, kV = 1.055, kA = 0;
+
+
+    @Override
+    public void runOpMode() {
+        intakeMotor = new MotorEx(hardwareMap, "IM", Motor.GoBILDA.RPM_1150);
+        intakeMotor.setRunMode(Motor.RunMode.VelocityControl);
+        this.telemetry = new MultipleTelemetry(telemetry, FtcDashboard.getInstance().getTelemetry());
+
+        waitForStart();
+        while (opModeIsActive()) {
+
+            currentVelocity = intakeMotor.getVelocity();
+            intakeMotor.setFeedforwardCoefficients(kS, kV, kA);
+            intakeMotor.setVeloCoefficients(p, i, d);
+            intakeMotor.setVelocity(targetVelocity);
+
+            telemetry.addData("Current Velocity (rot/sec): ", currentVelocity);
+            telemetry.addData("Target Velocity (rot/sec): ", targetVelocity);
+            telemetry.update();
+        }
+    }
+}
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Intake\testClasses\IntakeTransferTest.java ==========
+
+package org.firstinspires.ftc.teamcode.Test;
+
+import com.acmerobotics.dashboard.FtcDashboard;
+import com.acmerobotics.dashboard.config.Config;
+import com.acmerobotics.dashboard.telemetry.MultipleTelemetry;
+import com.arcrobotics.ftclib.gamepad.GamepadEx;
+import com.arcrobotics.ftclib.gamepad.GamepadKeys;
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+
+import org.firstinspires.ftc.teamcode.Core.HWMap;
+import org.firstinspires.ftc.teamcode.Core.IntakeTransferHardwareMap;
+import org.firstinspires.ftc.teamcode.Core.Logger;
+import org.firstinspires.ftc.teamcode.Core.NewIntakeTransferHWmap;
+import org.firstinspires.ftc.teamcode.Intake.IntakeFSM;
+import org.firstinspires.ftc.teamcode.Transfer.TransferFSM;
+
+@Config
+@TeleOp(group = "Intake Transfer", name = "Full Intake Transfer")
+public class IntakeTransferTest extends LinearOpMode {
+
+
+    private NewIntakeTransferHWmap hwmap;
+    private GamepadEx gamepad;
+    private IntakeFSM intakeFSM;
+    private TransferFSM transferFSM;
+/*    private Logger logger;*/
+
+    @Override
+
+    public void runOpMode() throws InterruptedException {
+
+        this.telemetry = new MultipleTelemetry(telemetry, FtcDashboard.getInstance().getTelemetry());
+ /*       this.logger = logger;*/
+        hwmap = new NewIntakeTransferHWmap(hardwareMap);
+        gamepad = new GamepadEx(gamepad1);
+  /*      logger = new Logger(telemetry);*/
+        transferFSM = new TransferFSM(hwmap, telemetry);
+        intakeFSM = new IntakeFSM(hwmap, telemetry, transferFSM);
+
+        waitForStart();
+        while (opModeIsActive()) {
+            telemetry.update();
+  /*          logger.print();*/
+          /*  intakeFSM.log();*/
+       /*     transferFSM.log();*/
+         /*   logger.updateLoggingLevel(gamepad1.dpad_right);*/
+            gamepad.readButtons();
+            intakeFSM.updateState(gamepad.wasJustPressed(GamepadKeys.Button.Y), (gamepad.wasJustPressed(GamepadKeys.Button.DPAD_LEFT)));
+            transferFSM.updateState(gamepad.wasJustPressed(GamepadKeys.Button.RIGHT_BUMPER), gamepad.wasJustPressed(GamepadKeys.Button.DPAD_LEFT));
+
+        }
+
+    }
+}
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Launcher\FlywheelFSM.java ==========
+
+package org.firstinspires.ftc.teamcode.Launcher;
+
+import com.acmerobotics.dashboard.config.Config;
+import com.arcrobotics.ftclib.hardware.motors.MotorEx;
+
+import org.firstinspires.ftc.teamcode.Core.HWMap;
+import org.firstinspires.ftc.teamcode.Core.Logger;
+import org.firstinspires.ftc.teamcode.Core.MotorWrapper;
+
+// ftclib velocity control, same gains as FlywheelTest
+// ftclib aims for BUFFER * target, so if the rpm sits below the target raise kV (or set BUFFER to 1)
+@Config
+public class FlywheelFSM {
+    public enum State {
+        STOPPED,
+        SPINNING_UP,
+        AT_SPEED
+    }
+
+    public static double vP = 4, vI = 5, vD = 0;
+    public static double kS = 0, kV = 2.6, kA = 0;
+    public static double BUFFER = 0.9;
+
+    public static double RPM_TOLERANCE = 75;
+    public static int AT_SPEED_LOOPS = 3;
+    public static double STOPPED_RPM = 50;
+
+    private final MotorEx motor;
+    private final MotorWrapper flywheelMotor;
+    private final Logger logger;
+
+    private State state = State.STOPPED;
+    private double targetRPM = 0;
+    private double currentRPM = 0;
+    private int inToleranceCount = 0;
+
+    public FlywheelFSM(HWMap hwMap, Logger logger) {
+        this.logger = logger;
+        motor = hwMap.getFlywheelMotor();
+        flywheelMotor = new MotorWrapper(motor, true, 1, false);
+        motor.setBuffer(BUFFER);
+        motor.stopMotor();
+    }
+
+    public void setTargetRPM(double rpm) {
+        targetRPM = Math.max(0, rpm);
+    }
+
+    public void updateState() {
+        flywheelMotor.readVelocity();
+        currentRPM = flywheelMotor.getRPM();
+        motor.setBuffer(BUFFER);
+        flywheelMotor.setVelocityConstants(vP, vI, vD, kS, kV, kA);
+
+        if (targetRPM == 0) {
+            motor.stopMotor();
+        } else {
+            flywheelMotor.setRPM(targetRPM);
+        }
+
+        double error = targetRPM - currentRPM;
+        if (targetRPM == 0) {
+            inToleranceCount = 0;
+            state = Math.abs(currentRPM) < STOPPED_RPM ? State.STOPPED : State.SPINNING_UP;
+        } else if (Math.abs(error) < RPM_TOLERANCE) {
+            inToleranceCount++;
+            state = inToleranceCount >= AT_SPEED_LOOPS ? State.AT_SPEED : State.SPINNING_UP;
+        } else {
+            inToleranceCount = 0;
+            state = State.SPINNING_UP;
+        }
+    }
+
+    public boolean AT_SPEED() {
+        return state == State.AT_SPEED;
+    }
+
+    public boolean STOPPED() {
+        return state == State.STOPPED;
+    }
+
+    public double getTargetRPM() {
+        return targetRPM;
+    }
+
+    public double getCurrentRPM() {
+        return currentRPM;
+    }
+
+    public void log() {
+        logger.log("<font color='yellow'>----------FLYWHEEL----------</font>", "", Logger.LogLevels.PRODUCTION);
+        logger.log("Flywheel state", state, Logger.LogLevels.PRODUCTION);
+        logger.log("Flywheel target RPM", String.format("%.0f", targetRPM), Logger.LogLevels.PRODUCTION);
+        logger.log("Flywheel current RPM", String.format("%.0f", currentRPM), Logger.LogLevels.PRODUCTION);
+        logger.log("Flywheel error", String.format("%.0f", targetRPM - currentRPM), Logger.LogLevels.DEBUG);
+    }
+}
+
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Launcher\LauncherFSM.java ==========
+
+package org.firstinspires.ftc.teamcode.Launcher;
+
+import com.acmerobotics.dashboard.config.Config;
+import com.qualcomm.robotcore.util.ElapsedTime;
+
+import org.firstinspires.ftc.teamcode.Core.HWMap;
+import org.firstinspires.ftc.teamcode.Core.Logger;
+import org.firstinspires.ftc.teamcode.Core.Pinpoint;
+import org.firstinspires.ftc.teamcode.Core.RobotSettings;
+
+@Config
+public class LauncherFSM {
+    public enum State {
+        OFF,
+        AIMING,
+        READY,
+        FIRING,
+        RECOVERING,
+        FAULTED
+    }
+
+    public static double SHOT_DROP_RPM = 100;
+    public static double FIRE_TIMEOUT = 1.0;
+    public static double MIN_RECOVER_TIME = 0.15;
+
+    public final TurretFSM turretFSM;
+    public final PitchFSM pitchFSM;
+    public final FlywheelFSM flywheelFSM;
+    public final PositionFSM positionFSM;
+    private final Logger logger;
+
+    private State state = State.OFF;
+    private boolean enabled = false;
+    private boolean manual = false;
+    private double manualRPM = 0, manualHood = 0;
+    private final ElapsedTime stateTimer = new ElapsedTime();
+    private double lowestRPMThisShot = 0;
+    private double lastShotDip = 0;
+
+    public LauncherFSM(HWMap hwMap, Pinpoint pinpoint, RobotSettings settings, Logger logger) {
+        this.logger = logger;
+        turretFSM = new TurretFSM(hwMap, logger);
+        pitchFSM = new PitchFSM(hwMap, logger);
+        flywheelFSM = new FlywheelFSM(hwMap, logger);
+        positionFSM = new PositionFSM(pinpoint, settings, logger);
+    }
+
+    public void updateState() {
+        positionFSM.updateState();
+
+        double rpm = manual ? manualRPM : positionFSM.getTargetRPM();
+        double hood = manual ? manualHood : positionFSM.getHoodTarget();
+
+        turretFSM.setTargetAngle(positionFSM.getTurretTarget());
+        pitchFSM.setTargetAngle(hood);
+        turretFSM.updateState();
+        pitchFSM.updateState();
+
+        boolean faulted = turretFSM.FAULTED() || pitchFSM.FAULTED();
+        flywheelFSM.setTargetRPM(enabled && !faulted ? rpm : 0);
+        flywheelFSM.updateState();
+
+        if (faulted) {
+            setState(State.FAULTED);
+            return;
+        }
+        if (!enabled) {
+            setState(State.OFF);
+            return;
+        }
+
+        boolean aimed = turretFSM.ALIGNED() && pitchFSM.ALIGNED() && flywheelFSM.AT_SPEED()
+                && !positionFSM.OUT_OF_RANGE();
+
+        switch (state) {
+            case OFF:
+            case FAULTED:
+                setState(State.AIMING);
+                break;
+            case AIMING:
+                if (aimed) setState(State.READY);
+                break;
+            case READY:
+                if (!aimed) setState(State.AIMING);
+                break;
+            case FIRING:
+                lowestRPMThisShot = Math.min(lowestRPMThisShot, flywheelFSM.getCurrentRPM());
+                // the ball going through the flywheel slows it down, that means the shot is done
+                boolean ballWentThrough = flywheelFSM.getCurrentRPM() < flywheelFSM.getTargetRPM() - SHOT_DROP_RPM;
+                if (ballWentThrough || stateTimer.seconds() > FIRE_TIMEOUT) {
+                    lastShotDip = flywheelFSM.getTargetRPM() - lowestRPMThisShot;
+                    setState(State.RECOVERING);
+                }
+                break;
+            case RECOVERING:
+                lowestRPMThisShot = Math.min(lowestRPMThisShot, flywheelFSM.getCurrentRPM());
+                lastShotDip = Math.max(lastShotDip, flywheelFSM.getTargetRPM() - lowestRPMThisShot);
+                if (stateTimer.seconds() > MIN_RECOVER_TIME && aimed) setState(State.READY);
+                break;
+        }
+    }
+
+    private void setState(State newState) {
+        if (state != newState) {
+            state = newState;
+            stateTimer.reset();
+        }
+    }
+
+    public boolean isReady() {
+        return state == State.READY;
+    }
+    public void shotStarted() {
+        if (state == State.READY) {
+            lowestRPMThisShot = flywheelFSM.getCurrentRPM();
+            setState(State.FIRING);
+        }
+    }
+
+    public void setEnabled(boolean enabled) {
+        this.enabled = enabled;
+    }
+
+    public void toggleEnabled() {
+        enabled = !enabled;
+    }
+
+    public boolean isEnabled() {
+        return enabled;
+    }
+
+    public void setManual(boolean manual, double rpm, double hood) {
+        this.manual = manual;
+        manualRPM = rpm;
+        manualHood = hood;
+    }
+
+    public void switchCell() {
+        positionFSM.switchCell();
+    }
+
+    public State getState() {
+        return state;
+    }
+
+    public void log() {
+        logger.log("<font color='yellow'>----------LAUNCHER----------</font>", "", Logger.LogLevels.PRODUCTION);
+        logger.log("Launcher state", state, Logger.LogLevels.PRODUCTION);
+        logger.log("<b>Ready to fire</b>", isReady() ? "<font color='green'><b>YES</b></font>" : "no", Logger.LogLevels.PRODUCTION);
+        logger.log("Launcher mode", manual ? "manual" : "auto", Logger.LogLevels.DEBUG);
+        logger.log("Last shot rpm dip", String.format("%.0f", lastShotDip), Logger.LogLevels.DEBUG);
+        positionFSM.log();
+        turretFSM.log();
+        pitchFSM.log();
+        flywheelFSM.log();
+    }
+}
+
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Launcher\PitchFSM.java ==========
+
+package org.firstinspires.ftc.teamcode.Launcher;
+
+import com.acmerobotics.dashboard.config.Config;
+import com.arcrobotics.ftclib.controller.PIDController;
+import com.arcrobotics.ftclib.hardware.motors.CRServo;
+import com.qualcomm.robotcore.hardware.AnalogInput;
+import com.qualcomm.robotcore.util.ElapsedTime;
+import com.qualcomm.robotcore.util.Range;
+
+import org.firstinspires.ftc.teamcode.Core.HWMap;
+import org.firstinspires.ftc.teamcode.Core.Logger;
+
+@Config
+public class PitchFSM {
+    public enum State {
+        ALIGNING,
+        ALIGNED,
+        FAULTED
+    }
+
+    public static double gearRatio = 3.0 / 29.0;
+    public static boolean INVERT_POWER = false;
+    public static boolean INVERT_ENCODER = true;
+
+    public static double MIN_ANGLE = 0;
+    public static double MAX_ANGLE = 30;
+    public static double FAULT_MARGIN = 3;
+
+    public static double P = 0.03, I = 0, D = 0, F = 0.05;
+    public static double TOLERANCE = 0.5;
+    public static double POWER_CAP = 0.6;
+
+    public static double CHECK_POWER = 0.3;
+    public static double CHECK_TIME = 0.25;
+    public static double CHECK_MIN_MOVE = 0.3;
+
+    private final CRServo pitchServo;
+    private final Logger logger;
+    private final AnalogInput pitchEncoder;
+    private final PIDController pid;
+    private final ElapsedTime checkTimer = new ElapsedTime();
+
+    private State state = State.ALIGNING;
+    private double target = 0;
+    private double lastRaw, servoDeg = 0, hoodAngle = 0;
+    private double lastPower = 0;
+    private boolean checking = false;
+    private double checkStartAngle = 0;
+    private String faultReason = "none";
+    private boolean zeroed = false;
+
+    public PitchFSM(HWMap hwMap, Logger logger) {
+        this.logger = logger;
+        pitchServo = hwMap.getPitchServo();
+        pitchEncoder = hwMap.getPitchEncoder();
+        pitchServo.set(0);
+        lastRaw = rawAngle();
+        pid = new PIDController(P, I, D);
+    }
+
+    public void setTargetAngle(double angle) {
+        target = Range.clip(angle, MIN_ANGLE, MAX_ANGLE);
+    }
+
+    public void updateState() {
+        if (!zeroed) {
+            lastRaw = rawAngle();
+            servoDeg = 0;
+            checkTimer.reset();
+            zeroed = true;
+        }
+        readHood();
+        checkFaults();
+
+        double error = target - hoodAngle;
+        pid.setPID(P, I, D);
+        pid.setTolerance(TOLERANCE);
+        double power = pid.calculate(hoodAngle, target);
+        if (Math.abs(error) > TOLERANCE) {
+            power += F * Math.signum(error);
+        }
+        power = Range.clip(power, -POWER_CAP, POWER_CAP);
+
+        if (power > 0 && hoodAngle >= MAX_ANGLE) power = 0;
+        if (power < 0 && hoodAngle <= MIN_ANGLE) power = 0;
+        if (state == State.FAULTED) power = 0;
+
+        pitchServo.set(INVERT_POWER ? -power : power);
+        lastPower = power;
+
+        if (state == State.FAULTED) {
+            return;
+        }
+        state = Math.abs(error) < TOLERANCE ? State.ALIGNED : State.ALIGNING;
+    }
+
+    private double rawAngle() {
+        double raw = pitchEncoder.getVoltage() / 3.3 * 360.0;
+        return INVERT_ENCODER ? 360.0 - raw : raw;
+    }
+
+    private void readHood() {
+        double raw = rawAngle();
+        double delta = raw - lastRaw;
+        if (delta > 180) delta -= 360;
+        else if (delta < -180) delta += 360;
+        servoDeg += delta;
+        lastRaw = raw;
+        hoodAngle = servoDeg * gearRatio;
+    }
+
+    private void checkFaults() {
+        if (hoodAngle < MIN_ANGLE - FAULT_MARGIN) {
+            fault(String.format("below the bottom (%.1f), servo and encoder directions disagree", hoodAngle));
+        }
+        if (hoodAngle > MAX_ANGLE + FAULT_MARGIN) {
+            fault(String.format("past the top (%.1f)", hoodAngle));
+        }
+
+        if (Math.abs(lastPower) >= CHECK_POWER) {
+            if (!checking) {
+                checking = true;
+                checkStartAngle = hoodAngle;
+                checkTimer.reset();
+            } else if (checkTimer.seconds() >= CHECK_TIME) {
+                if (Math.abs(hoodAngle - checkStartAngle) < CHECK_MIN_MOVE) {
+                    fault(String.format("hood not moving at power %.2f", lastPower));
+                }
+                checkStartAngle = hoodAngle;
+                checkTimer.reset();
+            }
+        } else {
+            checking = false;
+        }
+    }
+
+    private void fault(String reason) {
+        if (state != State.FAULTED) {
+            state = State.FAULTED;
+            faultReason = reason;
+        }
+    }
+
+    public boolean ALIGNED() {
+        return state == State.ALIGNED;
+    }
+
+    public boolean FAULTED() {
+        return state == State.FAULTED;
+    }
+
+    public String getFaultReason() {
+        return faultReason;
+    }
+
+    public double getCurrentAngle() {
+        return hoodAngle;
+    }
+
+    public void log() {
+        logger.log("<font color='yellow'>----------PITCH----------</font>", "", Logger.LogLevels.PRODUCTION);
+        logger.log("Pitch state", state == State.FAULTED ? "<font color='red'>FAULTED - " + faultReason + "</font>" : state, Logger.LogLevels.PRODUCTION);
+        logger.log("Pitch target angle", String.format("%.1f", target), Logger.LogLevels.PRODUCTION);
+        logger.log("Pitch current angle", String.format("%.1f", hoodAngle), Logger.LogLevels.PRODUCTION);
+        logger.log("Pitch power", String.format("%.2f", lastPower), Logger.LogLevels.DEBUG);
+        logger.log("Pitch servo deg from bottom", String.format("%.1f", servoDeg), Logger.LogLevels.DEBUG);
+    }
+}
+
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Launcher\PositionFSM.java ==========
+
+package org.firstinspires.ftc.teamcode.Launcher;
+
+import com.acmerobotics.dashboard.config.Config;
+import com.arcrobotics.ftclib.util.InterpLUT;
+import com.qualcomm.robotcore.util.Range;
+
+import org.firstinspires.ftc.teamcode.Core.Logger;
+import org.firstinspires.ftc.teamcode.Core.Pinpoint;
+import org.firstinspires.ftc.teamcode.Core.RobotSettings;
+
+import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
+
+@Config
+public class PositionFSM {
+    public enum State {
+        IN_RANGE,
+        OUT_OF_RANGE
+    }
+
+    public static double TURRET_X = 0;
+    public static double TURRET_Y = 27.20441;
+    public static double TURRET_TRIM = 0;
+    public static double OUT_OF_RANGE_TOLERANCE = 5;
+//placeholders
+    public static final double[] DISTANCES = {24, 144};
+    public static final double[] RPMS = {1575, 1575};
+    public static final double[] HOOD_ANGLES = {15, 15};
+
+    private final Pinpoint pinpoint;
+    private final Logger logger;
+    private final RobotSettings.Alliance alliance;
+    private RobotSettings.Cell cell;
+    private InterpLUT rpmMap, hoodMap;
+    private State state = State.IN_RANGE;
+
+    private double goalX = 0, goalY = 0;
+    private double distance = 0;
+    private double robotBearing = 0;
+    private double turretTarget = 0;
+    private double targetRPM = 0;
+    private double hoodTarget = 0;
+    private boolean usingBackEnd = true;
+    private boolean firstUpdate = true;
+
+    public PositionFSM(Pinpoint pinpoint, RobotSettings settings, Logger logger) {
+        this.pinpoint = pinpoint;
+        this.logger = logger;
+        alliance = settings.alliance;
+        cell = alliance.startUpCell();
+        buildMaps();
+    }
+
+    public void buildMaps() {
+        if (DISTANCES.length < 2 || DISTANCES.length != RPMS.length || DISTANCES.length != HOOD_ANGLES.length) {
+            throw new IllegalArgumentException("PositionFSM tables need at least 2 points and the same number of distances, rpms and hood angles");
+        }
+        for (int i = 1; i < DISTANCES.length; i++) {
+            if (DISTANCES[i] <= DISTANCES[i - 1]) {
+                throw new IllegalArgumentException("PositionFSM DISTANCES have to go up, check point " + i);
+            }
+        }
+
+        rpmMap = new InterpLUT();
+        hoodMap = new InterpLUT();
+        for (int i = 0; i < DISTANCES.length; i++) {
+            rpmMap.add(DISTANCES[i], RPMS[i]);
+            hoodMap.add(DISTANCES[i], HOOD_ANGLES[i]);
+        }
+        rpmMap.createLUT();
+        hoodMap.createLUT();
+    }
+
+    public void updateState() {
+        pinpoint.update();
+
+        double heading = Math.toRadians(pinpoint.getHeading());
+        double turretX = pinpoint.getX() + TURRET_X * Math.cos(heading) - TURRET_Y * Math.sin(heading);
+        double turretY = pinpoint.getY() + TURRET_X * Math.sin(heading) + TURRET_Y * Math.cos(heading);
+
+        Pose2D goal = alliance.getCell(cell);
+        goalX = goal.getX(DistanceUnit.INCH);
+        goalY = goal.getY(DistanceUnit.INCH);
+        double dx = goalX - turretX;
+        double dy = goalY - turretY;
+        distance = Math.hypot(dx, dy);
+
+        double fieldBearing = Math.toDegrees(Math.atan2(dy, dx));
+        robotBearing = wrap180(fieldBearing - pinpoint.getHeading());
+
+        double t = robotBearing - 180 + TURRET_TRIM;
+        while (t > 0) t -= 360;
+        while (t <= -360) t += 360;
+
+        double lo = TurretFSM.minTarget(), hi = TurretFSM.maxTarget();
+        if (t >= lo && t <= hi) {
+            turretTarget = t;
+            state = State.IN_RANGE;
+            usingBackEnd = (hi - t) < (t - lo);
+        } else {
+            double toBack = Math.abs(wrap180(t - hi));
+            double toRight = Math.abs(wrap180(t - lo));
+            if (firstUpdate) usingBackEnd = toBack <= toRight;
+            turretTarget = usingBackEnd ? hi : lo;
+            double miss = usingBackEnd ? toBack : toRight;
+            state = miss > OUT_OF_RANGE_TOLERANCE ? State.OUT_OF_RANGE : State.IN_RANGE;
+        }
+
+        firstUpdate = false;
+
+        double first = DISTANCES[0], last = DISTANCES[DISTANCES.length - 1];
+        double d = Range.clip(distance, first + 0.001, last - 0.001);
+        targetRPM = rpmMap.get(d);
+        hoodTarget = hoodMap.get(d);
+    }
+
+    private static double wrap180(double angle) {
+        while (angle > 180) angle -= 360;
+        while (angle <= -180) angle += 360;
+        return angle;
+    }
+
+    public void switchCell() {
+        cell = cell.other();
+    }
+
+    public void setCell(RobotSettings.Cell cell) {
+        this.cell = cell;
+    }
+
+    public RobotSettings.Cell getCell() {
+        return cell;
+    }
+
+    public boolean OUT_OF_RANGE() {
+        return state == State.OUT_OF_RANGE;
+    }
+
+    public double getDistance() {
+        return distance;
+    }
+
+    public double getTurretTarget() {
+        return turretTarget;
+    }
+
+    public double getTargetRPM() {
+        return targetRPM;
+    }
+
+    public double getHoodTarget() {
+        return hoodTarget;
+    }
+
+    public void log() {
+        logger.log("<font color='yellow'>----------POSITION----------</font>", "", Logger.LogLevels.PRODUCTION);
+        logger.log("Position state", state == State.OUT_OF_RANGE ? "<font color='orange'>OUT OF RANGE, turn the robot</font>" : "in range", Logger.LogLevels.PRODUCTION);
+        logger.log("Aiming at", alliance + " " + cell + " cell", Logger.LogLevels.PRODUCTION);
+        if (pinpoint.getJumpCount() > 0) {
+            logger.log("<b><font color='red'>PINPOINT JUMPED</font></b>", pinpoint.getJumpCount() + "x, last " + pinpoint.getLastJump() + ", position is wrong now, restart from the wall", Logger.LogLevels.PRODUCTION);
+        }
+        logger.log("Goal distance", String.format("%.1f in", distance), Logger.LogLevels.PRODUCTION);
+        logger.log("<b><font color='purple'>Pinpoint X</font></b>", String.format("%.1f", pinpoint.getX()), Logger.LogLevels.DEBUG);
+        logger.log("<b><font color='purple'>Pinpoint Y</font></b>", String.format("%.1f", pinpoint.getY()), Logger.LogLevels.DEBUG);
+        logger.log("<b><font color='purple'>Pinpoint Heading</font></b>", String.format("%.1f", pinpoint.getHeading()), Logger.LogLevels.DEBUG);
+        logger.log("<b><font color='purple'>Pinpoint status</font></b>", pinpoint.getStatus(), Logger.LogLevels.DEBUG);
+        logger.log("<b><font color='purple'>Start pose sent</font></b>", pinpoint.getTimesSent() + "x", Logger.LogLevels.DEBUG);
+        logger.log("Goal x / y", String.format("%.1f / %.1f", goalX, goalY), Logger.LogLevels.DEBUG);
+        logger.log("Goal bearing (robot)", String.format("%.1f", robotBearing), Logger.LogLevels.DEBUG);
+        logger.log("Turret target from position", String.format("%.1f", turretTarget), Logger.LogLevels.DEBUG);
+        logger.log("Table RPM / hood", String.format("%.0f / %.1f", targetRPM, hoodTarget), Logger.LogLevels.DEBUG);
+    }
+}
+
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Launcher\TurretFSM.java ==========
+
+package org.firstinspires.ftc.teamcode.Launcher;
+
+import com.acmerobotics.dashboard.config.Config;
+import com.arcrobotics.ftclib.controller.PIDController;
+import com.arcrobotics.ftclib.hardware.motors.Motor;
+import com.qualcomm.robotcore.util.ElapsedTime;
+import com.qualcomm.robotcore.util.Range;
+
+import org.firstinspires.ftc.teamcode.Core.HWMap;
+import org.firstinspires.ftc.teamcode.Core.Logger;
+import org.firstinspires.ftc.teamcode.Core.MotorWrapper;
+
+@Config
+public class TurretFSM {
+    public enum State {
+        ALIGNING,
+        ALIGNED,
+        FAULTED
+    }
+
+    public static double gearRatio = 13.0 / 65.0;
+    public static boolean INVERT_MOTOR = false;
+
+    public static double P = 0.015, I = 0, D = 0.0007, F = 0.15;
+    public static double TOLERANCE = 1.5;
+    public static double STOPPED_SPEED = 20;
+    public static double POWER_CAP = 0.4;
+
+    public static double MAX_ANGLE = 0;
+    public static double MIN_ANGLE = -265;
+    public static double TARGET_MARGIN = 4;
+    public static double FAULT_MARGIN = 7;
+    public static double SLOW_ZONE = 55;
+    public static double MIN_SLOW_POWER = 0.1;
+    public static double LOOKAHEAD_S = 0.1;
+
+    public static double CHECK_POWER = 0.3;
+    public static int STUCK_LOOPS = 3;
+
+    public static double POWER_SLEW = 4.0;
+    private static final double MAX_SLEW_DT = 0.05;
+
+    private final MotorWrapper turretMotor;
+    private final Logger logger;
+    private final PIDController pid;
+    private final ElapsedTime loopTimer = new ElapsedTime();
+
+    private State state = State.ALIGNING;
+    private double target = 0;
+    private double currentPos = 0, velocity = 0, predictedPos = 0;
+    private double lastPower = 0, lastTicks = 0;
+    private int stuckCount = 0;
+    private String faultReason = "none";
+    private String limitedBy = "none";
+
+    public TurretFSM(HWMap hwMap, Logger logger) {
+        this.logger = logger;
+        hwMap.getTurretMotor().setInverted(INVERT_MOTOR);
+        hwMap.getTurretMotor().setZeroPowerBehavior(Motor.ZeroPowerBehavior.BRAKE);
+        turretMotor = new MotorWrapper(hwMap.getTurretMotor(), false, gearRatio, false);
+        turretMotor.resetEncoder();
+        turretMotor.set(0);
+        lastTicks = turretMotor.readandGetPosTicks();
+        pid = new PIDController(P, I, D);
+        loopTimer.reset();
+    }
+
+    public static double minTarget() {
+        return MIN_ANGLE + TARGET_MARGIN;
+    }
+
+    public static double maxTarget() {
+        return MAX_ANGLE - TARGET_MARGIN;
+    }
+
+    public void setTargetAngle(double angle) {
+        target = Range.clip(angle, minTarget(), maxTarget());
+    }
+
+    public void updateState() {
+        double dt = loopTimer.seconds();
+        loopTimer.reset();
+
+        turretMotor.readPosition();
+        turretMotor.readVelocity();
+        currentPos = turretMotor.getScaledPos();
+        velocity = turretMotor.getVelocity() / turretMotor.getTicksPerRev() * 360.0 * gearRatio;
+        predictedPos = currentPos + velocity * LOOKAHEAD_S;
+
+        checkFaults();
+
+        double error = target - currentPos;
+        boolean stopped = Math.abs(velocity) < STOPPED_SPEED;
+
+        pid.setPID(P, I, D);
+        pid.setTolerance(TOLERANCE);
+        double requested = pid.calculate(currentPos, target);
+        if (Math.abs(error) < TOLERANCE && stopped) {
+            requested = 0;
+        } else if (Math.abs(error) >= TOLERANCE && stopped) {
+            requested += F * Math.signum(error);
+        }
+
+        double power = applyHardstops(requested, dt);
+        turretMotor.set(power);
+        lastPower = power;
+
+        if (state == State.FAULTED) {
+            return;
+        }
+        state = (Math.abs(error) < TOLERANCE && stopped) ? State.ALIGNED : State.ALIGNING;
+    }
+
+    private void checkFaults() {
+        if (currentPos > MAX_ANGLE + FAULT_MARGIN || currentPos < MIN_ANGLE - FAULT_MARGIN) {
+            fault(String.format("past limit at %.1f", currentPos));
+        }
+
+        double ticks = turretMotor.readandGetPosTicks();
+        if (Math.abs(lastPower) >= CHECK_POWER && ticks == lastTicks) {
+            stuckCount++;
+            if (stuckCount >= STUCK_LOOPS) {
+                fault(String.format("encoder not moving at power %.2f", lastPower));
+            }
+        } else {
+            stuckCount = 0;
+        }
+        lastTicks = ticks;
+    }
+
+    private double applyHardstops(double requested, double dt) {
+        double power = Range.clip(requested, -POWER_CAP, POWER_CAP);
+        limitedBy = "none";
+
+        double step = POWER_SLEW * Math.min(dt, MAX_SLEW_DT);
+        double maxMagnitude = (Math.signum(power) == Math.signum(lastPower))
+                ? Math.abs(lastPower) + step
+                : step;
+        if (Math.abs(power) > maxMagnitude) {
+            power = Math.signum(power) * maxMagnitude;
+            limitedBy = "slew";
+        }
+
+        double cap = POWER_CAP;
+        if (power > 0) cap = zoneCap(MAX_ANGLE - predictedPos);
+        if (power < 0) cap = zoneCap(predictedPos - MIN_ANGLE);
+        if (Math.abs(power) > cap) {
+            power = Math.signum(power) * cap;
+            limitedBy = "slow zone";
+        }
+
+        if (power > 0 && (predictedPos >= MAX_ANGLE || currentPos >= MAX_ANGLE)) {
+            power = 0;
+            limitedBy = "back limit";
+        }
+        if (power < 0 && (predictedPos <= MIN_ANGLE || currentPos <= MIN_ANGLE)) {
+            power = 0;
+            limitedBy = "right limit";
+        }
+
+        if (state == State.FAULTED) {
+            power = 0;
+            limitedBy = "fault";
+        }
+        return power;
+    }
+
+    private double zoneCap(double distToLimit) {
+        if (distToLimit <= 0) return 0;
+        if (distToLimit >= SLOW_ZONE) return POWER_CAP;
+        return MIN_SLOW_POWER + (POWER_CAP - MIN_SLOW_POWER) * (distToLimit / SLOW_ZONE);
+    }
+
+    private void fault(String reason) {
+        if (state != State.FAULTED) {
+            state = State.FAULTED;
+            faultReason = reason;
+        }
+    }
+
+    public boolean ALIGNED() {
+        return state == State.ALIGNED;
+    }
+
+    public boolean FAULTED() {
+        return state == State.FAULTED;
+    }
+
+    public String getFaultReason() {
+        return faultReason;
+    }
+
+    public double getCurrentAngle() {
+        return currentPos;
+    }
+
+    public double getTargetAngle() {
+        return target;
+    }
+
+    public void log() {
+        logger.log("<font color='yellow'>----------TURRET----------</font>", "", Logger.LogLevels.PRODUCTION);
+        logger.log("Turret state", state == State.FAULTED ? "<font color='red'>FAULTED - " + faultReason + "</font>" : state, Logger.LogLevels.PRODUCTION);
+        logger.log("Turret target angle", String.format("%.1f", target), Logger.LogLevels.PRODUCTION);
+        logger.log("Turret current angle", String.format("%.1f", currentPos), Logger.LogLevels.PRODUCTION);
+        logger.log("Turret velocity", String.format("%.1f", velocity), Logger.LogLevels.DEBUG);
+        logger.log("Turret power", String.format("%.2f", lastPower), Logger.LogLevels.DEBUG);
+        logger.log("Turret limited by", limitedBy, Logger.LogLevels.DEBUG);
+    }
+}
+
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Launcher\testClasses\FlywheelTest.java ==========
+
+package org.firstinspires.ftc.teamcode.Launcher.testClasses;
+
+import com.acmerobotics.dashboard.config.Config;
+
+import org.firstinspires.ftc.robotcore.external.Telemetry;
+import org.firstinspires.ftc.teamcode.Core.HWMap;
+import org.firstinspires.ftc.teamcode.Core.MotorWrapper;
+import org.firstinspires.ftc.teamcode.Core.NewIntakeTransferHWmap;
+
+//CHANGE TO FSM LATER
+
+@Config
+public class FlywheelTest {
+
+    public static double kS = 0, kA = 0, kV = 2.6;
+    public static double vF = 0.03, vP = 4, vI = 5, vD = 0;
+    public static double targetRPM = 1575;
+    public static double targetVelocity = 0;
+    private final MotorWrapper flywheelmotor;
+    Telemetry telemetry;
+
+    public FlywheelTest(NewIntakeTransferHWmap hwMap, Telemetry telemetry) {
+        flywheelmotor = new MotorWrapper(hwMap.getFlywheelMotor(), true, 1, false);
+        this.telemetry = telemetry;
+    }
+
+    public FlywheelTest(HWMap hwMap, Telemetry telemetry) {
+        flywheelmotor = new MotorWrapper(hwMap.getFlywheelMotor(), true, 1, false);
+        this.telemetry = telemetry;
+    }
+
+    public void update() {
+        flywheelmotor.readVelocity();
+
+        if (targetRPM != 0) {
+            targetVelocity = (targetRPM * flywheelmotor.getTicksPerRev()) / 60.0;
+            flywheelmotor.setRPM(targetRPM);
+        } else if (targetVelocity != 0) {
+            targetRPM = (targetVelocity * 60.0) / flywheelmotor.getTicksPerRev();
+            flywheelmotor.setVelocity(targetVelocity);
+        } else {
+            flywheelmotor.setVelocity(0);
+        }
+
+        flywheelmotor.setVelocityConstants(vF, vP, vI, vD);
+        flywheelmotor.setVelocityConstants(vP, vI, vD, kS, kV, kA);
+        telemetry.addData("Current RPM", flywheelmotor.getRPM());
+        telemetry.addData("Target RPM", targetRPM);
+        telemetry.addData("Current Velocity (ticks/s)", flywheelmotor.getVelocity());
+        telemetry.addData("Target Velocity (ticks/s)", targetVelocity);
+        telemetry.addData("Ticks Per Rev", flywheelmotor.getTicksPerRev());
+    }
+
+    public MotorWrapper getFlywheelMotor() {
+        return flywheelmotor;
+    }
+}
+
+
+
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Launcher\testClasses\LauncherFSMTest.java ==========
+
+package org.firstinspires.ftc.teamcode.Launcher.testClasses;
+
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
+import org.firstinspires.ftc.teamcode.Core.Drivetrain;
+import org.firstinspires.ftc.teamcode.Core.HWMap;
+import org.firstinspires.ftc.teamcode.Core.Logger;
+import org.firstinspires.ftc.teamcode.Core.MechanumHardwareMap;
+import org.firstinspires.ftc.teamcode.Core.Pinpoint;
+import org.firstinspires.ftc.teamcode.Core.RobotSettings;
+import org.firstinspires.ftc.teamcode.Launcher.LauncherFSM;
+
+/*
+ * Launcher FSM test:
+ *   run Robot Settings first and pick the alliance
+ *   put the robot touching the wall with its center 24 in from the center line, turret facing back, then init
+ *   push the hood all the way down right before pressing start, it zeros when start is pressed
+ *   wait for "Start pose set" to say YES and check the x / y / heading match the start position
+ *   press start, the turret starts at the back hardstop facing the cell and should only move a few degrees
+ *   drive with the sticks (field centric), the turret should keep pointing at the cell as the robot moves and turns
+ *   Options resets field centric forward, point the robot straight away from you first
+ *   Cross turns the flywheel on/off, state goes AIMING then READY once everything is lined up
+ *   when it says READY, feed one ball by hand and press R1 right as it goes in
+ *   it should go FIRING -> RECOVERING -> READY again once the flywheel is back up to speed
+ *   Square switches to the other cell, press it when the hive tips
+ *   Triangle switches to manual mode for collecting data: dpad up/down = rpm +/- 25,
+ *   dpad right/left = hood +/- 1, turret still aims on its own
+ *   if the robot is turned so the cell is behind it on the right, it should say OUT OF RANGE
+ *   Share switches telemetry between DEBUG (everything) and PRODUCTION (just the main stuff)
+ */
+@TeleOp(group = "Launcher", name = "Launcher FSM Test")
+public class LauncherFSMTest extends LinearOpMode {
+
+    private boolean manual = false;
+    private double manualRPM = 1575, manualHood = 15;
+    private boolean lastA, lastX, lastY, lastRB, lastUp, lastDown, lastLeft, lastRight, lastShare, lastOptions;
+
+    @Override
+    public void runOpMode() throws InterruptedException {
+        Logger logger = new Logger(telemetry);
+        HWMap hwMap = new HWMap(hardwareMap);
+        RobotSettings settings = RobotSettings.load();
+        MechanumHardwareMap mechanumHardwareMap = new MechanumHardwareMap(hardwareMap);
+        Pinpoint pinpoint = new Pinpoint(mechanumHardwareMap);
+        pinpoint.setPosition(settings.startPosState.getPose2D());
+        LauncherFSM launcher = new LauncherFSM(hwMap, pinpoint, settings, logger);
+        Drivetrain drivetrain = new Drivetrain(telemetry, gamepad1, mechanumHardwareMap, pinpoint, settings.alliance);
+
+        while (opModeInInit()) {
+            pinpoint.update();
+            Pose2D start = settings.startPosState.getPose2D();
+            logger.log("<b><font color='orange'>Turret facing back and hood all the way down</font></b>", "", Logger.LogLevels.PRODUCTION);
+            logger.log("Alliance", settings.alliance, Logger.LogLevels.PRODUCTION);
+            logger.log("Start position", settings.startPosState, Logger.LogLevels.PRODUCTION);
+            logger.log("Start pose set", pinpoint.positionSet() ? "<font color='green'>YES</font>" : "<font color='red'>not yet</font>", Logger.LogLevels.PRODUCTION);
+            logger.log("Pinpoint status", pinpoint.getStatus() + ", bad reads " + pinpoint.getBadReads(), Logger.LogLevels.PRODUCTION);
+            logger.log("Should be x / y / heading", String.format("%.1f / %.1f / %.1f",
+                    start.getX(DistanceUnit.INCH), start.getY(DistanceUnit.INCH), start.getHeading(AngleUnit.DEGREES)), Logger.LogLevels.PRODUCTION);
+            logger.log("Pinpoint x / y / heading", String.format("%.1f / %.1f / %.1f",
+                    pinpoint.getX(), pinpoint.getY(), pinpoint.getHeading()), Logger.LogLevels.PRODUCTION);
+            logger.print();
+        }
+
+        while (opModeIsActive()) {
+            logger.updateLoggingLevel(gamepad1.back && !lastShare);
+            if (gamepad1.a && !lastA) launcher.toggleEnabled();
+            if (gamepad1.x && !lastX) launcher.switchCell();
+            if (gamepad1.y && !lastY) manual = !manual;
+            if (gamepad1.right_bumper && !lastRB) launcher.shotStarted();
+            if (gamepad1.start && !lastOptions) drivetrain.resetForward();
+            if (manual) {
+                if (gamepad1.dpad_up && !lastUp) manualRPM += 25;
+                if (gamepad1.dpad_down && !lastDown) manualRPM = Math.max(0, manualRPM - 25);
+                if (gamepad1.dpad_right && !lastRight) manualHood += 1;
+                if (gamepad1.dpad_left && !lastLeft) manualHood -= 1;
+            }
+            lastShare = gamepad1.back;
+            lastOptions = gamepad1.start;
+            lastA = gamepad1.a;
+            lastX = gamepad1.x;
+            lastY = gamepad1.y;
+            lastRB = gamepad1.right_bumper;
+            lastUp = gamepad1.dpad_up;
+            lastDown = gamepad1.dpad_down;
+            lastLeft = gamepad1.dpad_left;
+            lastRight = gamepad1.dpad_right;
+
+            launcher.setManual(manual, manualRPM, manualHood);
+            launcher.updateState();
+            drivetrain.update();
+
+            logger.log("Flywheel on (Cross)", launcher.isEnabled(), Logger.LogLevels.PRODUCTION);
+            if (manual) {
+                logger.log("Manual rpm (dpad up/down)", manualRPM, Logger.LogLevels.PRODUCTION);
+                logger.log("Manual hood (dpad L/R)", manualHood, Logger.LogLevels.PRODUCTION);
+            }
+            launcher.log();
+            logger.print();
+        }
+    }
+}
+
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Launcher\testClasses\LauncherServoTest.java ==========
+
+package org.firstinspires.ftc.teamcode.Launcher.testClasses;
+
+import static org.firstinspires.ftc.robotcore.external.navigation.AngleUnit.normalizeDegrees;
+
+import com.acmerobotics.dashboard.FtcDashboard;
+import com.acmerobotics.dashboard.config.Config;
+import com.acmerobotics.dashboard.telemetry.MultipleTelemetry;
+import com.arcrobotics.ftclib.controller.PIDFController;
+
+import org.firstinspires.ftc.robotcore.external.Telemetry;
+import org.firstinspires.ftc.teamcode.Core.HWMap;
+import org.firstinspires.ftc.teamcode.Core.NewAxonServo;
+
+//CHANGE TO FSM LATER
+
+@Config
+public class LauncherServoTest {
+
+    HWMap hwMap;
+    private NewAxonServo pitchServo;
+    public static double targetAngle;
+
+    private PIDFController pidfController;
+    public static double TOLERANCE = 1;
+    public static double P = 0.1, I = 0, D = 0, F = 0;
+    public static double gearRatio = 1.0 / 12.0;
+
+    public static double UPPER_HARD_STOP = 29;
+    public static double LOWER_HARD_STOP = 10;
+    Telemetry telemetry;
+
+    public LauncherServoTest(Telemetry telemetry,  HWMap hwMap) {
+        pitchServo = new NewAxonServo(hwMap.getPitchServo(), hwMap.getPitchEncoder(), false, false, 0, gearRatio);
+        this.telemetry = new MultipleTelemetry(telemetry, FtcDashboard.getInstance().getTelemetry());
+        pidfController = new PIDFController(P, I, D, F);
+        pidfController.setTolerance(TOLERANCE);
+    }
+
+    public void updatePID() {
+        if (targetAngle > UPPER_HARD_STOP) {
+            targetAngle = UPPER_HARD_STOP;
+        } else if (targetAngle < LOWER_HARD_STOP) {
+            targetAngle = LOWER_HARD_STOP;
+        }
+        pidfController.setPIDF(P, I, D, F);
+        pidfController.setTolerance(TOLERANCE);
+        pitchServo.readPos();
+
+        double error = targetAngle - pitchServo.getScaledPos();
+        double power = pidfController.calculate(pitchServo.getScaledPos(), targetAngle);
+
+        pitchServo.set(power);
+
+        telemetry.addData("error", error);
+        telemetry.addData("power", power);
+    }
+}
+
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Launcher\testClasses\OldFlywheelTest.java ==========
+
+package org.firstinspires.ftc.teamcode.Launcher.testClasses;
+
+import com.acmerobotics.dashboard.FtcDashboard;
+import com.acmerobotics.dashboard.config.Config;
+import com.acmerobotics.dashboard.telemetry.MultipleTelemetry;
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+
+import org.firstinspires.ftc.teamcode.Core.NewIntakeTransferHWmap;
+
+@TeleOp(group = "Launcher", name = "Flywheel")
+@Config
+public class OldFlywheelTest extends LinearOpMode {
+    public FlywheelTest flywheel;
+    public NewIntakeTransferHWmap hwMap;
+
+    @Override
+    public void runOpMode() {
+
+        telemetry = new MultipleTelemetry(telemetry, FtcDashboard.getInstance().getTelemetry());
+        hwMap = new NewIntakeTransferHWmap(hardwareMap);
+        flywheel = new FlywheelTest(hwMap, telemetry);
+
+        waitForStart();
+
+        while (opModeIsActive()) {
+            flywheel.update();
+            telemetry.update();
+        }
+    }
+}
+
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Launcher\testClasses\OldLauncherServoTest.java ==========
+
+package org.firstinspires.ftc.teamcode.Launcher.testClasses;
+
+import com.arcrobotics.ftclib.controller.PIDController;
+import com.arcrobotics.ftclib.hardware.motors.CRServo;
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.hardware.AnalogInput;
+import com.qualcomm.robotcore.util.ElapsedTime;
+import com.qualcomm.robotcore.util.Range;
+
+import org.firstinspires.ftc.teamcode.Core.HWMap;
+
+/*
+ * Hand test (servo off):
+ *   hood all the way down, then press start
+ *   move the hood up by hand, the angle should go up
+ *   if it goes negative, restart and press Circle during init
+ *   push it all the way up and write down the angle, that is the top limit (MAX_ANGLE)
+ *
+ * Servo test:
+ *   press Cross to turn the servo on, then dpad up a few degrees, the hood should go up
+ *   if it goes the wrong way it will fault, restart and press Square during init
+ *   R1/L1 change P until it gets to the target without bouncing
+ *   R2/L2 add F if it stops short
+ *   Triangle goes to the top, Square goes to the bottom
+ */
+@TeleOp(group = "Launcher", name = "Pitch Bottom/Top Test")
+public class OldLauncherServoTest extends LinearOpMode {
+
+    public static double gearRatio = 3.0 / 29.0;
+    public static double MIN_ANGLE = 0;
+    public static double MAX_ANGLE = 30;
+    public static double FAULT_MARGIN = 3;
+
+    public static double P = 0.03, I = 0, D = 0, F = 0.05;
+    public static double TOLERANCE = 0.5;
+    public static double POWER_CAP = 0.6;
+
+    public static double CHECK_POWER = 0.3;
+    public static double CHECK_TIME = 0.25;
+    public static double CHECK_MIN_MOVE = 0.3;
+
+    private CRServo pitchServo;
+    private AnalogInput pitchEncoder;
+    private PIDController pid;
+    private final ElapsedTime loopTimer = new ElapsedTime();
+    private final ElapsedTime checkTimer = new ElapsedTime();
+
+    private boolean invertPower = false, invertEncoder = false, servoOn = false;
+    private double target = 0;
+    private double lastRaw = 0, servoDeg = 0, hoodAngle = 0;
+    private double lastPower = 0;
+    private boolean checking = false;
+    private double checkStartAngle = 0;
+    private boolean faulted = false;
+    private String faultReason = "none";
+    private String limitedBy = "none";
+
+    private boolean lastA, lastX, lastB, lastY, lastUp, lastDown, lastRB, lastLB, lastRT, lastLT;
+
+    @Override
+    public void runOpMode() throws InterruptedException {
+        HWMap hwMap = new HWMap(hardwareMap);
+        pitchServo = hwMap.getPitchServo();
+        pitchEncoder = hwMap.getPitchEncoder();
+        pitchServo.set(0);
+
+        while (!isStarted() && !isStopRequested()) {
+            if (gamepad1.x && !lastX) invertPower = !invertPower;
+            if (gamepad1.b && !lastB) invertEncoder = !invertEncoder;
+            lastX = gamepad1.x;
+            lastB = gamepad1.b;
+
+            telemetry.addLine("Hood all the way down before pressing start");
+            telemetry.addData("Flip servo (Square)", invertPower);
+            telemetry.addData("Flip encoder (Circle)", invertEncoder);
+            telemetry.addData("Raw encoder deg", rawAngle());
+            telemetry.update();
+        }
+        if (isStopRequested()) return;
+
+        lastRaw = rawAngle();
+        servoDeg = 0;
+        hoodAngle = 0;
+        target = MIN_ANGLE;
+        pid = new PIDController(P, I, D);
+        loopTimer.reset();
+
+        while (opModeIsActive()) {
+            double dt = loopTimer.seconds();
+            loopTimer.reset();
+
+            readHood();
+            readButtons();
+            checkFaults();
+
+            double power = 0;
+            double error = target - hoodAngle;
+            limitedBy = "none";
+
+            if (servoOn) {
+                pid.setPID(P, I, D);
+                pid.setTolerance(TOLERANCE);
+                power = pid.calculate(hoodAngle, target);
+                if (Math.abs(error) > TOLERANCE) {
+                    power += F * Math.signum(error);
+                }
+                if (Math.abs(power) > POWER_CAP) {
+                    power = Math.signum(power) * POWER_CAP;
+                    limitedBy = "power cap";
+                }
+            }
+
+            if (power > 0 && hoodAngle >= MAX_ANGLE) {
+                power = 0;
+                limitedBy = "top limit";
+            }
+            if (power < 0 && hoodAngle <= MIN_ANGLE) {
+                power = 0;
+                limitedBy = "bottom limit";
+            }
+            if (faulted) {
+                power = 0;
+                limitedBy = "fault";
+            }
+
+            pitchServo.set(invertPower ? -power : power);
+            lastPower = power;
+
+            telemetry.addData("Faulted", faulted ? "YES - " + faultReason : "no");
+            telemetry.addData("Servo (Cross)", servoOn ? "ON" : "off");
+            telemetry.addData("Target (dpad, Triangle top, Square bottom)", target);
+            telemetry.addData("Hood angle", hoodAngle);
+            telemetry.addData("Error", error);
+            telemetry.addData("Power", power);
+            telemetry.addData("Limited by", limitedBy);
+            telemetry.addData("P (R1/L1)", fmt(P));
+            telemetry.addData("F (R2/L2)", fmt(F));
+            telemetry.addData("Servo deg from bottom", servoDeg);
+            telemetry.addData("Raw encoder deg", lastRaw);
+            telemetry.addData("Encoder voltage", pitchEncoder.getVoltage());
+            telemetry.addData("Flip servo / encoder", invertPower + " / " + invertEncoder);
+            telemetry.addData("Loop time", dt * 1000.0);
+            telemetry.update();
+        }
+        pitchServo.set(0);
+    }
+
+    private double rawAngle() {
+        double raw = pitchEncoder.getVoltage() / 3.3 * 360.0;
+        return invertEncoder ? 360.0 - raw : raw;
+    }
+
+    private void readHood() {
+        double raw = rawAngle();
+        double delta = raw - lastRaw;
+        if (delta > 180) delta -= 360;
+        else if (delta < -180) delta += 360;
+        servoDeg += delta;
+        lastRaw = raw;
+        hoodAngle = servoDeg * gearRatio;
+    }
+
+    private void readButtons() {
+        if (gamepad1.a && !lastA) {
+            servoOn = !servoOn;
+            target = Range.clip(hoodAngle, MIN_ANGLE, MAX_ANGLE);
+        }
+        if (gamepad1.dpad_up && !lastUp) target += 1;
+        if (gamepad1.dpad_down && !lastDown) target -= 1;
+        if (gamepad1.y && !lastY) target = MAX_ANGLE - 2;
+        if (gamepad1.x && !lastX) target = MIN_ANGLE;
+        if (gamepad1.right_bumper && !lastRB) P += 0.005;
+        if (gamepad1.left_bumper && !lastLB) P = Math.max(0, P - 0.005);
+        boolean rt = gamepad1.right_trigger > 0.5, lt = gamepad1.left_trigger > 0.5;
+        if (rt && !lastRT) F += 0.01;
+        if (lt && !lastLT) F = Math.max(0, F - 0.01);
+
+        target = Range.clip(target, MIN_ANGLE, MAX_ANGLE);
+
+        lastA = gamepad1.a;
+        lastX = gamepad1.x;
+        lastY = gamepad1.y;
+        lastUp = gamepad1.dpad_up;
+        lastDown = gamepad1.dpad_down;
+        lastRB = gamepad1.right_bumper;
+        lastLB = gamepad1.left_bumper;
+        lastRT = rt;
+        lastLT = lt;
+    }
+
+    private void checkFaults() {
+        if (hoodAngle < MIN_ANGLE - FAULT_MARGIN) {
+            fault(String.format("went below the bottom (%.1f), servo and encoder probably disagree on direction. Restart and press Circle during init", hoodAngle));
+        }
+        if (hoodAngle > MAX_ANGLE + FAULT_MARGIN) {
+            fault(String.format("past the top limit (%.1f), check MAX_ANGLE", hoodAngle));
+        }
+
+        if (Math.abs(lastPower) >= CHECK_POWER) {
+            if (!checking) {
+                checking = true;
+                checkStartAngle = hoodAngle;
+                checkTimer.reset();
+            } else if (checkTimer.seconds() >= CHECK_TIME) {
+                if (Math.abs(hoodAngle - checkStartAngle) < CHECK_MIN_MOVE) {
+                    fault(String.format("hood not moving at power %.2f, stuck, unplugged encoder, or too little power", lastPower));
+                }
+                checkStartAngle = hoodAngle;
+                checkTimer.reset();
+            }
+        } else {
+            checking = false;
+        }
+    }
+
+    private void fault(String reason) {
+        if (!faulted) {
+            faulted = true;
+            faultReason = reason;
+        }
+    }
+
+    private static String fmt(double v) {
+        return String.format("%.3f", v);
+    }
+}
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Launcher\testClasses\OldTurretTest.java ==========
+
+package org.firstinspires.ftc.teamcode.Launcher.testClasses;
+
+import com.arcrobotics.ftclib.controller.PIDController;
+import com.arcrobotics.ftclib.hardware.motors.Motor;
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.util.ElapsedTime;
+import com.qualcomm.robotcore.util.Range;
+
+import org.firstinspires.ftc.teamcode.Core.HWMap;
+import org.firstinspires.ftc.teamcode.Core.MotorWrapper;
+
+/*
+ * Turret test:
+ *   park the turret facing back, then press start, the motor drives it right away
+ *   Cross turns the motor off/on if you need to stop it
+ *   dpad right/left moves the target 5 deg right/left
+ *   Triangle goes to -90, Circle goes to the right limit, Square goes back to the start
+ *   if it turns the wrong way it will fault, restart and press Square during init
+ *   R1/L1 change P, raise it until it gets to the target fast
+ *   R3/L3 (press the sticks) change D, raise it if it overshoots or rocks back and forth
+ *   R2/L2 change F, raise it if it stops short and doesnt move for small steps
+ *   dpad up/down change the power cap, start low and raise it once it behaves
+ *   it should never go past -4 or -261, and it should slow down near the ends
+ *   Status shows what the hardstops are doing, Limited by shows what cut the power
+ */
+@TeleOp(group = "Launcher", name = "Turret Full Test")
+public class OldTurretTest extends LinearOpMode {
+
+    public static double gearRatio = 13.0 / 65.0;
+
+    public static double P = 0.015, I = 0, D = 0.0007, F = 0.15;
+    public static double TOLERANCE = 3;
+    public static double STOPPED_SPEED = 20;
+    public static double POWER_CAP = 0.4;
+
+    public static double MAX_ANGLE = 0;
+    public static double MIN_ANGLE = -265;
+    public static double TARGET_MARGIN = 4;
+    public static double FAULT_MARGIN = 7;
+    public static double SLOW_ZONE = 55;
+    public static double MIN_SLOW_POWER = 0.1;
+    public static double LOOKAHEAD_S = 0.1;
+
+    public static double CHECK_POWER = 0.3;
+    public static int STUCK_LOOPS = 3;
+
+    public static double POWER_SLEW = 4.0;
+    private static final double MAX_SLEW_DT = 0.05;
+
+    private MotorWrapper turretMotor;
+    private PIDController pid;
+    private final ElapsedTime loopTimer = new ElapsedTime();
+
+    private boolean invertMotor = false, motorOn = true;
+    private double target = 0;
+    private double currentPos = 0, velocity = 0, predictedPos = 0;
+    private double lastPower = 0, lastTicks = 0;
+    private int stuckCount = 0;
+    private boolean faulted = false;
+    private String faultReason = "none";
+    private String limitedBy = "none";
+
+    private boolean lastA, lastB, lastX, lastY, lastUp, lastDown, lastLeft, lastRight, lastRB, lastLB, lastRT, lastLT, lastR3, lastL3;
+
+    @Override
+    public void runOpMode() throws InterruptedException {
+        HWMap hwMap = new HWMap(hardwareMap);
+
+        while (!isStarted() && !isStopRequested()) {
+            if (gamepad1.x && !lastX) invertMotor = !invertMotor;
+            lastX = gamepad1.x;
+            telemetry.addLine("Park turret facing back before pressing start");
+            telemetry.addData("Flip motor (Square)", invertMotor);
+            telemetry.update();
+        }
+        if (isStopRequested()) return;
+
+        hwMap.getTurretMotor().setInverted(invertMotor);
+        hwMap.getTurretMotor().setZeroPowerBehavior(Motor.ZeroPowerBehavior.BRAKE);
+        turretMotor = new MotorWrapper(hwMap.getTurretMotor(), false, gearRatio, false);
+        turretMotor.resetEncoder();
+        turretMotor.set(0);
+        lastTicks = turretMotor.readandGetPosTicks();
+        pid = new PIDController(P, I, D);
+        target = 0;
+        motorOn = true;
+        loopTimer.reset();
+
+        while (opModeIsActive()) {
+            double dt = loopTimer.seconds();
+            loopTimer.reset();
+
+            readTurret();
+            readButtons();
+            checkFaults();
+
+            target = Range.clip(target, MIN_ANGLE + TARGET_MARGIN, MAX_ANGLE - TARGET_MARGIN);
+            double error = target - currentPos;
+            double requested = 0;
+            boolean stopped = Math.abs(velocity) < STOPPED_SPEED;
+            if (motorOn) {
+                pid.setPID(P, I, D);
+                pid.setTolerance(TOLERANCE);
+                requested = pid.calculate(currentPos, target);
+                if (Math.abs(error) < TOLERANCE && stopped) {
+                    requested = 0;
+                } else if (Math.abs(error) >= TOLERANCE && stopped) {
+                    requested += F * Math.signum(error);
+                }
+            }
+            double power = applyHardstops(requested, dt);
+
+            turretMotor.set(power);
+            lastPower = power;
+
+            telemetry.addData("Faulted", faulted ? "YES - " + faultReason : "no");
+            telemetry.addData("Motor (Cross)", motorOn ? "ON" : "off");
+            telemetry.addData("Status", status());
+            telemetry.addData("Target (dpad L/R)", target);
+            telemetry.addData("Angle", currentPos);
+            telemetry.addData("To back limit", MAX_ANGLE - currentPos);
+            telemetry.addData("To right limit", currentPos - MIN_ANGLE);
+            telemetry.addData("Error", error);
+            telemetry.addData("At target", Math.abs(error) < TOLERANCE ? "yes" : "no");
+            telemetry.addData("Power", power);
+            telemetry.addData("Limited by", limitedBy);
+            telemetry.addData("P (R1/L1)", fmt(P));
+            telemetry.addData("D (R3/L3)", String.format("%.4f", D));
+            telemetry.addData("F (R2/L2)", fmt(F));
+            telemetry.addData("Power cap (dpad up/down)", fmt(POWER_CAP));
+            telemetry.addData("Velocity", velocity);
+            telemetry.addData("Loop time", dt * 1000.0);
+            telemetry.update();
+        }
+        turretMotor.set(0);
+    }
+
+    private void readTurret() {
+        turretMotor.readPosition();
+        turretMotor.readVelocity();
+        currentPos = turretMotor.getScaledPos();
+        velocity = turretMotor.getVelocity() / turretMotor.getTicksPerRev() * 360.0 * gearRatio;
+        predictedPos = currentPos + velocity * LOOKAHEAD_S;
+    }
+
+    private void readButtons() {
+        if (gamepad1.a && !lastA) {
+            motorOn = !motorOn;
+            target = currentPos;
+        }
+        if (gamepad1.dpad_right && !lastRight) target -= 5;
+        if (gamepad1.dpad_left && !lastLeft) target += 5;
+        if (gamepad1.y && !lastY) target = -90;
+        if (gamepad1.b && !lastB) target = MIN_ANGLE + TARGET_MARGIN;
+        if (gamepad1.x && !lastX) target = MAX_ANGLE - TARGET_MARGIN;
+        if (gamepad1.dpad_up && !lastUp) POWER_CAP = Range.clip(POWER_CAP + 0.05, 0.05, 1.0);
+        if (gamepad1.dpad_down && !lastDown) POWER_CAP = Range.clip(POWER_CAP - 0.05, 0.05, 1.0);
+        if (gamepad1.right_bumper && !lastRB) P += 0.002;
+        if (gamepad1.left_bumper && !lastLB) P = Math.max(0, P - 0.002);
+        if (gamepad1.right_stick_button && !lastR3) D += 0.0005;
+        if (gamepad1.left_stick_button && !lastL3) D = Math.max(0, D - 0.0005);
+        boolean rt = gamepad1.right_trigger > 0.5, lt = gamepad1.left_trigger > 0.5;
+        if (rt && !lastRT) F += 0.02;
+        if (lt && !lastLT) F = Math.max(0, F - 0.02);
+
+        lastA = gamepad1.a;
+        lastB = gamepad1.b;
+        lastX = gamepad1.x;
+        lastY = gamepad1.y;
+        lastUp = gamepad1.dpad_up;
+        lastDown = gamepad1.dpad_down;
+        lastLeft = gamepad1.dpad_left;
+        lastRight = gamepad1.dpad_right;
+        lastRB = gamepad1.right_bumper;
+        lastLB = gamepad1.left_bumper;
+        lastRT = rt;
+        lastLT = lt;
+        lastR3 = gamepad1.right_stick_button;
+        lastL3 = gamepad1.left_stick_button;
+    }
+
+    private void checkFaults() {
+        if (currentPos > MAX_ANGLE + FAULT_MARGIN || currentPos < MIN_ANGLE - FAULT_MARGIN) {
+            fault(String.format("past limit at %.1f, if it was turning the wrong way restart and press Square during init", currentPos));
+        }
+
+        double ticks = turretMotor.readandGetPosTicks();
+        if (Math.abs(lastPower) >= CHECK_POWER && ticks == lastTicks) {
+            stuckCount++;
+            if (stuckCount >= STUCK_LOOPS) {
+                fault(String.format("encoder not moving at power %.2f, stuck or unplugged", lastPower));
+            }
+        } else {
+            stuckCount = 0;
+        }
+        lastTicks = ticks;
+    }
+
+    private double applyHardstops(double requested, double dt) {
+        double power = Range.clip(requested, -POWER_CAP, POWER_CAP);
+        limitedBy = "none";
+
+        double step = POWER_SLEW * Math.min(dt, MAX_SLEW_DT);
+        double maxMagnitude = (Math.signum(power) == Math.signum(lastPower))
+                ? Math.abs(lastPower) + step
+                : step;
+        if (Math.abs(power) > maxMagnitude) {
+            power = Math.signum(power) * maxMagnitude;
+            limitedBy = "slew";
+        }
+
+        double cap = POWER_CAP;
+        if (power > 0) cap = zoneCap(MAX_ANGLE - predictedPos);
+        if (power < 0) cap = zoneCap(predictedPos - MIN_ANGLE);
+        if (Math.abs(power) > cap) {
+            power = Math.signum(power) * cap;
+            limitedBy = "slow zone";
+        }
+
+        if (power > 0 && (predictedPos >= MAX_ANGLE || currentPos >= MAX_ANGLE)) {
+            power = 0;
+            limitedBy = "back limit";
+        }
+        if (power < 0 && (predictedPos <= MIN_ANGLE || currentPos <= MIN_ANGLE)) {
+            power = 0;
+            limitedBy = "right limit";
+        }
+
+        if (faulted) {
+            power = 0;
+            limitedBy = "fault";
+        }
+        return power;
+    }
+
+    private String status() {
+        if (faulted) return "Faulted, restart to clear";
+        if (currentPos > MAX_ANGLE) return "Past back limit by " + fmt(currentPos - MAX_ANGLE);
+        if (currentPos < MIN_ANGLE) return "Past right limit by " + fmt(MIN_ANGLE - currentPos);
+        if (MAX_ANGLE - currentPos < SLOW_ZONE) return "Slow zone (back), max power " + fmt(zoneCap(MAX_ANGLE - currentPos));
+        if (currentPos - MIN_ANGLE < SLOW_ZONE) return "Slow zone (right), max power " + fmt(zoneCap(currentPos - MIN_ANGLE));
+        return "OK";
+    }
+
+    private double zoneCap(double distToLimit) {
+        if (distToLimit <= 0) return 0;
+        if (distToLimit >= SLOW_ZONE) return POWER_CAP;
+        return MIN_SLOW_POWER + (POWER_CAP - MIN_SLOW_POWER) * (distToLimit / SLOW_ZONE);
+    }
+
+    private void fault(String reason) {
+        if (!faulted) {
+            faulted = true;
+            faultReason = reason;
+        }
+    }
+
+    private static String fmt(double v) {
+        return String.format("%.3f", v);
+    }
+}
+
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Launcher\testClasses\TurretHardstopTest.java ==========
+
+package org.firstinspires.ftc.teamcode.Launcher.testClasses;
+
+import com.acmerobotics.dashboard.FtcDashboard;
+import com.acmerobotics.dashboard.config.Config;
+import com.acmerobotics.dashboard.telemetry.MultipleTelemetry;
+import com.arcrobotics.ftclib.hardware.motors.Motor;
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.util.ElapsedTime;
+import com.qualcomm.robotcore.util.Range;
+
+import org.firstinspires.ftc.teamcode.Core.HWMap;
+import org.firstinspires.ftc.teamcode.Core.MotorWrapper;
+
+/*
+ * Turret hardstop test (no PID)
+ *
+ * 0 = turret facing back (start pos, encoder gets zeroed here so park it here before init)
+ * -195 = right limit (measured on the robot)
+ * No mechanical stops, if it goes past these the wires get ripped
+ *
+ * Hand test (ENABLE_MOTOR = false):
+ *   motor gets no power, just turn the turret by hand
+ *   turning right should make the angle go negative
+ *   at the right limit it should read about -195, if not the gear ratio is off
+ *   check that the status changes when you get near/past each limit
+ *
+ * Motor test (ENABLE_MOTOR = true, keep POWER_CAP low):
+ *   gamepad1 left stick x moves the turret, no PID
+ *   push into each limit, it should slow down and then stop at the limit
+ *   if stick right turns it left, flip INVERT_MOTOR and restart
+ *
+ * What the hardstops do:
+ *   slow zone  - lowers max power when the turret is getting close to a limit
+ *                (uses predicted pos = pos + velocity * LOOKAHEAD_S)
+ *   gate       - at or past a limit, no power going further out
+ *   fault      - more than FAULT_MARGIN past a limit kills the turret until restart
+ *   encoder    - if we give it power and the encoder does not change for a few loops, fault
+ *   slew       - power ramps up instead of jumping (going to 0 is instant)
+ *   brake mode - so it stops instead of coasting
+ */
+@Config
+@TeleOp(group = "Launcher", name = "Turret Hardstop Test")
+public class TurretHardstopTest extends LinearOpMode {
+
+    // test settings
+    public static boolean ENABLE_MOTOR = true;  // false = turn by hand, motor stays off
+    public static double POWER_CAP = 0.3;        // max power from the stick
+    public static boolean INVERT_MOTOR = false;
+    public static double gearRatio = 16.0 / 109.0;
+
+    // hardstops (degrees)
+    public static double MAX_ANGLE = 0;          // back
+    public static double MIN_ANGLE = -195;       // right limit
+    public static double FAULT_MARGIN = 5;       // how far past a limit before it faults
+    public static double SLOW_ZONE = 30;         // starts slowing down this far from a limit
+    public static double MIN_SLOW_POWER = 0.1;   // max power right at the limit
+    public static double LOOKAHEAD_S = 0.06;     // seconds ahead for predicted pos
+
+    // encoder check
+    public static double CHECK_POWER = 0.25;     // only checks when power is above this
+    public static int STUCK_LOOPS = 3;           // loops with no encoder change before fault
+
+    // slew
+    public static double POWER_SLEW = 4.0;       // how fast power can go up (per second)
+    private static final double MAX_SLEW_DT = 0.05;
+
+    private MotorWrapper turretMotor;
+    private final ElapsedTime loopTimer = new ElapsedTime();
+
+    private double currentPos = 0, velocity = 0, predictedPos = 0;
+    private double lastPower = 0, lastTicks = 0;
+    private int stuckCount = 0;
+    private boolean faulted = false;
+    private String faultReason = "none";
+    private String limitedBy = "none";
+
+    @Override
+    public void runOpMode() throws InterruptedException {
+        telemetry = new MultipleTelemetry(telemetry, FtcDashboard.getInstance().getTelemetry());
+
+        HWMap hwMap = new HWMap(hardwareMap);
+        hwMap.getTurretMotor().setInverted(INVERT_MOTOR);
+        hwMap.getTurretMotor().setZeroPowerBehavior(Motor.ZeroPowerBehavior.BRAKE);
+        turretMotor = new MotorWrapper(hwMap.getTurretMotor(), false, gearRatio, false);
+        turretMotor.resetEncoder();
+        turretMotor.set(0);
+        lastTicks = turretMotor.readandGetPosTicks();
+
+        telemetry.addLine("Park turret facing back before init");
+        telemetry.addLine(ENABLE_MOTOR ? "Motor on, use left stick x" : "Motor off, turn turret by hand");
+        telemetry.update();
+
+        waitForStart();
+        loopTimer.reset();
+
+        while (opModeIsActive()) {
+            double dt = loopTimer.seconds();
+            loopTimer.reset();
+
+            readTurret();
+            checkFaults();
+            double requested = ENABLE_MOTOR ? -gamepad1.left_stick_x * POWER_CAP : 0;
+            double power = applyHardstops(requested, dt);
+
+            turretMotor.set(power);
+            lastPower = power;
+
+            telemetry.addData("Fault", faulted ? faultReason : "none");
+            telemetry.addData("Motor on", ENABLE_MOTOR);
+            telemetry.addData("Status", status());
+            telemetry.addData("Angle", currentPos);
+            telemetry.addData("Predicted angle", predictedPos);
+            telemetry.addData("To back limit", MAX_ANGLE - currentPos);
+            telemetry.addData("To right limit", currentPos - MIN_ANGLE);
+            telemetry.addData("Velocity", velocity);
+            telemetry.addData("Stick power", requested);
+            telemetry.addData("Actual power", power);
+            telemetry.addData("Limited by", limitedBy);
+            telemetry.addData("Ticks", turretMotor.readandGetPosTicks());
+            telemetry.addData("Loop time", dt * 1000.0);
+            telemetry.update();
+        }
+        turretMotor.set(0);
+    }
+
+    private void readTurret() {
+        turretMotor.readPosition();
+        turretMotor.readVelocity();
+        currentPos = turretMotor.getScaledPos();
+        velocity = turretMotor.getVelocity() / turretMotor.getTicksPerRev() * 360.0 * gearRatio;
+        predictedPos = currentPos + velocity * LOOKAHEAD_S;
+    }
+
+    private void checkFaults() {
+        if (currentPos > MAX_ANGLE + FAULT_MARGIN || currentPos < MIN_ANGLE - FAULT_MARGIN) {
+            fault(String.format("past limit at %.1f", currentPos));
+        }
+
+        double ticks = turretMotor.readandGetPosTicks();
+        if (Math.abs(lastPower) >= CHECK_POWER && ticks == lastTicks) {
+            stuckCount++;
+            if (stuckCount >= STUCK_LOOPS) {
+                fault("encoder not moving");
+            }
+        } else {
+            stuckCount = 0;
+        }
+        lastTicks = ticks;
+    }
+
+    private double applyHardstops(double requested, double dt) {
+        double power = Range.clip(requested, -POWER_CAP, POWER_CAP);
+        limitedBy = "none";
+
+        // slew
+        double step = POWER_SLEW * Math.min(dt, MAX_SLEW_DT);
+        double maxMagnitude = (Math.signum(power) == Math.signum(lastPower))
+                ? Math.abs(lastPower) + step
+                : step;
+        if (Math.abs(power) > maxMagnitude) {
+            power = Math.signum(power) * maxMagnitude;
+            limitedBy = "slew";
+        }
+
+        // slow zone
+        double cap = POWER_CAP;
+        if (power > 0) cap = zoneCap(MAX_ANGLE - predictedPos);
+        if (power < 0) cap = zoneCap(predictedPos - MIN_ANGLE);
+        if (Math.abs(power) > cap) {
+            power = Math.signum(power) * cap;
+            limitedBy = "slow zone";
+        }
+
+        // gate
+        if (power > 0 && (predictedPos >= MAX_ANGLE || currentPos >= MAX_ANGLE)) {
+            power = 0;
+            limitedBy = "back limit";
+        }
+        if (power < 0 && (predictedPos <= MIN_ANGLE || currentPos <= MIN_ANGLE)) {
+            power = 0;
+            limitedBy = "right limit";
+        }
+
+        if (faulted) {
+            power = 0;
+            limitedBy = "fault";
+        }
+        return power;
+    }
+
+    private String status() {
+        if (faulted) return "Faulted, restart to clear";
+        if (currentPos > MAX_ANGLE) return "Past back limit by " + fmt(currentPos - MAX_ANGLE);
+        if (currentPos < MIN_ANGLE) return "Past right limit by " + fmt(MIN_ANGLE - currentPos);
+        if (currentPos == MAX_ANGLE) return "At back limit";
+        if (MAX_ANGLE - currentPos < SLOW_ZONE) return "Slow zone (back), max power " + fmt(zoneCap(MAX_ANGLE - currentPos));
+        if (currentPos - MIN_ANGLE < SLOW_ZONE) return "Slow zone (right), max power " + fmt(zoneCap(currentPos - MIN_ANGLE));
+        return "OK";
+    }
+
+    private double zoneCap(double distToLimit) {
+        if (distToLimit <= 0) return 0;
+        if (distToLimit >= SLOW_ZONE) return POWER_CAP;
+        return MIN_SLOW_POWER + (POWER_CAP - MIN_SLOW_POWER) * (distToLimit / SLOW_ZONE);
+    }
+
+    private void fault(String reason) {
+        if (!faulted) {
+            faulted = true;
+            faultReason = reason;
+        }
+    }
+
+    private static String fmt(double v) {
+        return String.format("%.2f", v);
+    }
+}
+
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Launcher\testClasses\TurretTest.java ==========
+
+package org.firstinspires.ftc.teamcode.Launcher.testClasses;
+
+import com.acmerobotics.dashboard.config.Config;
+import com.arcrobotics.ftclib.controller.PIDController;
+import com.arcrobotics.ftclib.util.Timing;
+
+import org.firstinspires.ftc.robotcore.external.Telemetry;
+import org.firstinspires.ftc.teamcode.Core.HWMap;
+import org.firstinspires.ftc.teamcode.Core.MotorWrapper;
+
+//CHANGE TO FSM LATER
+
+import java.util.concurrent.TimeUnit;
+@Config
+public class TurretTest {
+    HWMap hwMap;
+    MotorWrapper turretMotor;
+    public static double targetAngle;
+
+    private PIDController pidController;
+    public static double TOLERANCE = 3;
+    public static double P_Counter = 0.04;
+    public static double P_clock = 0.02;
+    public static double P = 0.01, I = 0.0, D = 0, F = 0.2;
+    public static double gearRatio = 3.0 / 29.0;
+
+    public static double UPPER_HARD_STOP = 0;
+    public static double LOWER_HARD_STOP = -90;
+
+    public static double POWER_CAP = 1;
+    Telemetry telemetry;
+
+    Timing.Timer timer;
+    public static long sleepTime = 45;
+
+    public TurretTest( HWMap hwMap, Telemetry telemetry) {
+        timer = new Timing.Timer(3000000, TimeUnit.MILLISECONDS);
+        turretMotor = new MotorWrapper(hwMap.getTurretMotor(), false, gearRatio, false);
+        turretMotor.resetEncoder();
+        this.telemetry = telemetry;
+        pidController = new PIDController(P, I, D);
+
+    }
+
+    public void updatePID() {
+
+        pidController.setPID(P, I, D);
+        pidController.setTolerance(TOLERANCE);
+        turretMotor.readPosition();
+        if (targetAngle > UPPER_HARD_STOP) {
+            targetAngle = UPPER_HARD_STOP;
+        } else if (targetAngle < LOWER_HARD_STOP) {
+            targetAngle = LOWER_HARD_STOP;
+        }
+
+        double currentPos = turretMotor.getScaledPos();
+        double error = targetAngle - currentPos;
+
+        if (error < 0) {
+            P = P_Counter;
+        } else {
+            P = P_clock;
+        }
+        double power = pidController.calculate(currentPos, targetAngle);
+        if (Math.abs(error) >= TOLERANCE) {
+            power = power + (F * Math.signum(error));
+        }
+        if (Math.abs(power) > POWER_CAP) {
+            double signPower = Math.signum(power);
+            power = signPower * POWER_CAP;
+        }
+
+        telemetry.addData("Turret Target Angle", targetAngle);
+        telemetry.addData("Turret Motor Target Angle", targetAngle * (109.0 / 16.0));
+        telemetry.addData("Turret Motor Current Angle", turretMotor.getAngle());
+        telemetry.addData("Turret Current Angle", turretMotor.getScaledPos());
+        telemetry.addData("Ticks Per Rev", turretMotor.getTicksPerRev());
+        telemetry.addData("Current Pos Ticks", turretMotor.readandGetPosTicks());
+        telemetry.addData("Loop Time", timer.elapsedTime());
+
+        turretMotor.set(power);
+    }
+}
+
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Test\DrivetrainTest.java ==========
+
+package org.firstinspires.ftc.teamcode.Test;
+
+import com.qualcomm.hardware.rev.RevHubOrientationOnRobot;
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.hardware.DcMotorSimple;
+import com.qualcomm.robotcore.hardware.IMU;
+
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+import org.firstinspires.ftc.teamcode.Core.Drivetrain;
+import org.firstinspires.ftc.teamcode.Core.MechanumHardwareMap;
+import org.firstinspires.ftc.teamcode.Core.RobotSettings;
+
+@TeleOp(group = "Drivetrain", name = "Drivetrain Test")
+public class DrivetrainTest extends LinearOpMode {
+
+    public static RevHubOrientationOnRobot.LogoFacingDirection LOGO = RevHubOrientationOnRobot.LogoFacingDirection.LEFT;
+    public static RevHubOrientationOnRobot.UsbFacingDirection USB = RevHubOrientationOnRobot.UsbFacingDirection.BACKWARD;
+
+    @Override
+    public void runOpMode() {
+        RobotSettings settings = RobotSettings.load();
+        MechanumHardwareMap mechanumHardwareMap = new MechanumHardwareMap(hardwareMap);
+
+        IMU imu = hardwareMap.get(IMU.class, "imu");
+        imu.initialize(new IMU.Parameters(new RevHubOrientationOnRobot(LOGO, USB)));
+        imu.resetYaw();
+        double startHeading = settings.startPosState.getPose2D().getHeading(AngleUnit.DEGREES);
+
+        Drivetrain drivetrain = new Drivetrain(telemetry, gamepad1, mechanumHardwareMap,
+                () -> AngleUnit.normalizeDegrees(startHeading + imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.DEGREES)),
+                settings.alliance);
+        drivetrain.setFieldCentric(false);
+
+        mechanumHardwareMap.getFrontLeftMotor().setDirection(DcMotorSimple.Direction.REVERSE);
+        mechanumHardwareMap.getBackLeftMotor().setDirection(DcMotorSimple.Direction.REVERSE);
+        mechanumHardwareMap.getFrontRightMotor().setDirection(DcMotorSimple.Direction.FORWARD);
+        mechanumHardwareMap.getBackRightMotor().setDirection(DcMotorSimple.Direction.FORWARD);
+
+        boolean lastOptions = false, lastSquare = false;
+
+        while (opModeInInit()) {
+            telemetry.addData("Alliance", settings.alliance);
+            telemetry.addData("Heading", AngleUnit.normalizeDegrees(startHeading + imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.DEGREES)));
+            telemetry.update();
+        }
+
+        while (opModeIsActive()) {
+            if (gamepad1.start && !lastOptions) drivetrain.toggleFieldCentric();
+            if (gamepad1.x && !lastSquare) drivetrain.resetForward();
+            lastOptions = gamepad1.start;
+            lastSquare = gamepad1.x;
+
+            drivetrain.update();
+            telemetry.addData("Field centric (Options)", drivetrain.isFieldCentric());
+            telemetry.addData("Heading", AngleUnit.normalizeDegrees(startHeading + imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.DEGREES)));
+            telemetry.update();
+        }
+    }
+}
+
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Test\LauncherAndIntakeTransferIntegratedTest.java ==========
+
+package org.firstinspires.ftc.teamcode.Test;
+
+import static org.firstinspires.ftc.teamcode.Launcher.testClasses.FlywheelTest.targetRPM;
+
+import com.acmerobotics.dashboard.FtcDashboard;
+import com.acmerobotics.dashboard.telemetry.MultipleTelemetry;
+import com.arcrobotics.ftclib.gamepad.GamepadEx;
+import com.arcrobotics.ftclib.gamepad.GamepadKeys;
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+
+import org.firstinspires.ftc.teamcode.Core.Logger;
+import org.firstinspires.ftc.teamcode.Core.NewIntakeTransferHWmap;
+import org.firstinspires.ftc.teamcode.Intake.IntakeFSM;
+import org.firstinspires.ftc.teamcode.Launcher.testClasses.FlywheelTest;
+import org.firstinspires.ftc.teamcode.Launcher.testClasses.LauncherServoTest;
+import org.firstinspires.ftc.teamcode.Launcher.testClasses.TurretTest;
+import org.firstinspires.ftc.teamcode.Transfer.TransferFSM;
+import org.firstinspires.ftc.teamcode.Transfer.TransferMotorFSM;
+
+import java.io.BufferedWriter;
+import java.io.FileWriter;
+import java.io.IOException;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+
+@TeleOp(group = "Launcher", name = "Full Launcher & Intake Transfer")
+public class LauncherAndIntakeTransferIntegratedTest extends LinearOpMode {
+
+    public NewIntakeTransferHWmap hwMap;
+    public TurretTest turret;
+    public FlywheelTest flywheel;
+    public LauncherServoTest launcherServo;
+    public IntakeFSM intakeFSM;
+    public TransferFSM transferFSM;
+    public TransferMotorFSM transferMotorFSM;
+    private GamepadEx gamepad;
+    Logger logger;
+
+    private BufferedWriter csvWriter;
+
+    @Override
+    public void runOpMode() throws InterruptedException {
+
+        telemetry = new MultipleTelemetry(telemetry, FtcDashboard.getInstance().getTelemetry());
+        hwMap = new NewIntakeTransferHWmap(hardwareMap);
+        // launcherServo = new LauncherServoTest(telemetry, hwMap);
+        flywheel = new FlywheelTest(hwMap, telemetry);
+        // turret = new TurretTest(hwMap, telemetry);
+        gamepad = new GamepadEx(gamepad1);
+        logger = new Logger(telemetry);
+        transferFSM = new TransferFSM(hwMap, telemetry);
+        intakeFSM = new IntakeFSM(hwMap, telemetry, transferFSM);
+        transferMotorFSM = new TransferMotorFSM(hwMap, telemetry);
+
+
+        String timestamp = new SimpleDateFormat("yyyyMMdd_HHmmss").format(new Date());
+        String fileName = "/sdcard/FIRST/motor_velocity_" + timestamp + ".csv";
+
+        try {
+            csvWriter = new BufferedWriter(new FileWriter(fileName));
+            csvWriter.write("Time(ms),FlywheelCurrentRPM,FlywheelTargetRPM,Current(amps)\n");
+        } catch (IOException e) {
+            telemetry.addData("CSV Error", e.getMessage());
+        }
+
+        telemetry.update();
+
+        waitForStart();
+
+        long startTime = System.currentTimeMillis();
+
+        try {
+            while (opModeIsActive()) {
+                long currentTime = System.currentTimeMillis() - startTime;
+
+                telemetry.addData("Current RPM", flywheel.getFlywheelMotor().getRPM());
+                telemetry.addData("Target RPM", targetRPM);
+                telemetry.addData("Current (amps)", flywheel.getFlywheelMotor().getCurrent());
+
+
+                // launcherServo.updatePID();
+                flywheel.update();
+                // turret.updatePID();
+                gamepad.readButtons();
+                intakeFSM.updateState(gamepad.wasJustPressed(GamepadKeys.Button.Y), gamepad.wasJustPressed(GamepadKeys.Button.DPAD_LEFT));
+                transferFSM.updateState(gamepad.wasJustPressed(GamepadKeys.Button.RIGHT_BUMPER), gamepad.wasJustPressed(GamepadKeys.Button.DPAD_LEFT));
+
+                if (csvWriter != null) {
+                    try {
+                        csvWriter.write(currentTime + "," +
+                                flywheel.getFlywheelMotor().getRPM() + "," +
+                                targetRPM + "," +
+                                flywheel.getFlywheelMotor().getCurrent() + "\n");
+                    } catch (IOException e) {
+                        telemetry.addData("CSV Write Error", e.getMessage());
+                    }
+                }
+
+                telemetry.update();
+            }
+        } finally {
+            if (csvWriter != null) {
+                try {
+                    csvWriter.flush();
+                    csvWriter.close();
+                    telemetry.update();
+                } catch (IOException ignored) {
+                }
+            }
+        }
+    }
+}
+
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Test\PinpointTest.java ==========
+
+package org.firstinspires.ftc.teamcode.Test;
+
+import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
+import org.firstinspires.ftc.teamcode.Core.Drivetrain;
+import org.firstinspires.ftc.teamcode.Core.MechanumHardwareMap;
+import org.firstinspires.ftc.teamcode.Core.Pinpoint;
+
+/*
+ * Pinpoint offset test:
+ *   keep the robot still, init, wait a second, then start
+ *   press Cross to zero x / y / heading
+ *   use the right stick to spin the robot in place half a turn (heading about 180), then stop
+ *   if X moved, change the Y offset (dpad up/down), if Y moved, change the X offset (dpad left/right)
+ *   it moves about twice the offset error, so change the offset by about half of how far it moved
+ *   if a change makes it worse, go the other way
+ *   press Cross again and repeat until X and Y stay within about half an inch after the half turn
+ *   hold L1 to change by 1 mm instead of 5 mm
+ *   then send the X and Y offsets
+ */
+
+@TeleOp(group = "Drivetrain", name = "Pinpoint")
+public class PinpointTest extends LinearOpMode {
+
+    private double xOffsetMm = Pinpoint.Xoffset * 25.4;
+    private double yOffsetMm = Pinpoint.YOffset * 25.4;
+
+    @Override
+    public void runOpMode() {
+        MechanumHardwareMap mechanumHardwareMap = new MechanumHardwareMap(hardwareMap);
+        Pinpoint pinpoint = new Pinpoint(mechanumHardwareMap);
+        GoBildaPinpointDriver odo = mechanumHardwareMap.getOdo();
+        Drivetrain drivetrain = new Drivetrain(telemetry, gamepad1, mechanumHardwareMap);
+        odo.setOffsets(xOffsetMm, yOffsetMm, DistanceUnit.MM);
+
+        boolean lastCross = false, lastUp = false, lastDown = false, lastLeft = false, lastRight = false;
+
+        while (opModeInInit()) {
+            pinpoint.update();
+            telemetry.addData("Status", pinpoint.getStatus());
+            telemetry.update();
+        }
+
+        while (opModeIsActive()) {
+            pinpoint.update();
+
+            double step = gamepad1.left_bumper ? 1 : 5;
+            boolean changed = false;
+            if (gamepad1.dpad_right && !lastRight) { xOffsetMm += step; changed = true; }
+            if (gamepad1.dpad_left && !lastLeft) { xOffsetMm -= step; changed = true; }
+            if (gamepad1.dpad_up && !lastUp) { yOffsetMm += step; changed = true; }
+            if (gamepad1.dpad_down && !lastDown) { yOffsetMm -= step; changed = true; }
+            if (changed) odo.setOffsets(xOffsetMm, yOffsetMm, DistanceUnit.MM);
+            if (gamepad1.a && !lastCross) {
+                odo.setPosition(new Pose2D(DistanceUnit.INCH, 0, 0, AngleUnit.DEGREES, 0));
+            }
+            lastCross = gamepad1.a;
+            lastUp = gamepad1.dpad_up;
+            lastDown = gamepad1.dpad_down;
+            lastLeft = gamepad1.dpad_left;
+            lastRight = gamepad1.dpad_right;
+
+            drivetrain.update();
+
+            telemetry.addData("Status", pinpoint.getStatus());
+            telemetry.addData("X offset mm (dpad L/R)", String.format("%.1f", xOffsetMm));
+            telemetry.addData("Y offset mm (dpad up/down)", String.format("%.1f", yOffsetMm));
+            telemetry.addData("X pos", String.format("%.2f", pinpoint.getX()));
+            telemetry.addData("Y pos", String.format("%.2f", pinpoint.getY()));
+            telemetry.addData("Heading", String.format("%.1f", pinpoint.getHeading()));
+            telemetry.addData("Raw x encoder", odo.getEncoderX());
+            telemetry.addData("Raw y encoder", odo.getEncoderY());
+            telemetry.update();
+        }
+    }
+}
+
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Test\ServoTest.java ==========
+
+package org.firstinspires.ftc.teamcode.Test;
+
+import com.acmerobotics.dashboard.FtcDashboard;
+import com.acmerobotics.dashboard.config.Config;
+import com.acmerobotics.dashboard.telemetry.MultipleTelemetry;
+import com.arcrobotics.ftclib.util.Timing;
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.hardware.Servo;
+
+import java.util.concurrent.TimeUnit;
+
+@TeleOp(group = "Intake Transfer", name = "Servo")
+@Config
+public class ServoTest extends LinearOpMode {
+    public Servo transferServo;
+    public static double position = .50;
+
+    public void runOpMode() {
+        Timing.Timer timer = new Timing.Timer(1000, TimeUnit.MILLISECONDS);
+        this.telemetry = new MultipleTelemetry(telemetry, FtcDashboard.getInstance().getTelemetry());
+        transferServo = hardwareMap.get(Servo.class, "TS");
+        transferServo.setDirection(Servo.Direction.FORWARD);
+
+        if (gamepad2.dpad_up) {
+            transferServo.setPosition(.25);
+        }
+
+        if (gamepad2.dpad_down) {
+            transferServo.setPosition(.50);
+        }
+
+        waitForStart();
+
+        while (opModeIsActive()) {
+            double percentError = Math.abs((transferServo.getPosition() - position) / position);
+            if (!timer.isTimerOn() && percentError >= 0.001) {
+                transferServo.setPosition(position);
+                timer.start();
+            }
+            telemetry.addData("Timer is on : ", timer.isTimerOn());
+            telemetry.addData("Timer is done  : ", timer.done());
+            if (timer.done()) {
+                timer.pause();
+                telemetry.addData("Position Reached: ", true);
+            } else {
+                telemetry.addData("Position Reached: ", false);
+            }
+
+            telemetry.addData("Elapsed Time: ", timer.elapsedTime());
+            telemetry.addData("Current Position Get", transferServo.getPosition());
+            telemetry.addData("Current Position ", position);
+            telemetry.update();
+
+        }
+    }
+}
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Transfer\GateFSM.java ==========
+
+package org.firstinspires.ftc.teamcode.Transfer;
+
+import com.acmerobotics.dashboard.config.Config;
+
+import com.arcrobotics.ftclib.util.Timing;
+
+import org.firstinspires.ftc.robotcore.external.Telemetry;
+import org.firstinspires.ftc.teamcode.Core.Logger;
+import org.firstinspires.ftc.teamcode.Core.NewIntakeTransferHWmap;
+import org.firstinspires.ftc.teamcode.Core.ServoWrapper;
+
+import java.util.concurrent.TimeUnit;
+
+@Config
+public class GateFSM {
+
+    public enum State {
+        MOVING_TO_POSITION,
+        AT_UP,
+        AT_DOWN,
+    }
+
+    private Telemetry telemetry;
+    private ServoWrapper transferServo;
+    public State currentState;
+    public static double targetPosition = .43;
+    public static double positionUp = .16;
+    public static double positionDown = .43;
+    static Timing.Timer transferPostitionTimer;
+    public Logger logger;
+
+    public GateFSM( NewIntakeTransferHWmap intaketransferhwmap, Telemetry telemetry) {
+        transferServo = new ServoWrapper(intaketransferhwmap.getTransferServo());
+        transferPostitionTimer = new Timing.Timer(1, TimeUnit.SECONDS);
+        this.logger = logger;
+        this.telemetry = telemetry;
+        currentState = State.AT_DOWN;
+        transferServo.setPosition(.6);
+    }
+
+    public void updateState() {
+
+        double percentError = Math.abs((transferServo.getPosition() - targetPosition) / targetPosition);
+        if (/*!transferPostitionTimer.isTimerOn() &&*/ percentError >= 0.001) {
+            currentState = State.MOVING_TO_POSITION;
+            transferServo.setPosition(targetPosition);
+            transferPostitionTimer.start();
+        }
+
+/*        if (transferPostitionTimer.done()) {
+            transferPostitionTimer.pause();
+            if (currentState == State.AT_UP) {
+                targetPosition = positionDown;
+            }
+        }*/
+
+
+        if (targetPosition == positionUp) {
+            currentState = State.AT_UP;
+        }
+
+        if (targetPosition == positionDown) {
+            currentState = State.AT_DOWN;
+        }
+    }
+
+    public boolean AT_DOWN() {
+        return currentState == State.AT_DOWN;
+    }
+
+    public boolean AT_UP() {
+        return currentState == State.AT_UP;
+    }
+
+    public void MoveUp() {
+        targetPosition = positionUp;
+    }
+
+    public void MoveDown() {
+        targetPosition = positionDown;
+    }
+
+    public void log() {
+        logger.log("Target Position ", targetPosition, Logger.LogLevels.DEBUG);
+        logger.log("ServoFSM State ", currentState, Logger.LogLevels.DEBUG);
+    }
+}
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Transfer\TransferFSM.java ==========
+
+package org.firstinspires.ftc.teamcode.Transfer;
+
+import com.arcrobotics.ftclib.util.Timing;
+
+import org.firstinspires.ftc.robotcore.external.Telemetry;
+import org.firstinspires.ftc.teamcode.Core.Logger;
+import org.firstinspires.ftc.teamcode.Core.NewIntakeTransferHWmap;
+
+import java.util.concurrent.TimeUnit;
+
+public class TransferFSM {
+
+    public enum State {
+        MOVING_DOWN,
+        MOVING_UP,
+        START_TO_MOVE,
+        INTAKING,
+        STOPPING,
+        AT_DOWN,
+        AT_UP,
+        START_TO_INTAKE,
+        STOPPED,
+    }
+
+    private State currentState = State.START_TO_MOVE;
+    private Telemetry telemetry;
+    private GateFSM transferServoFSM;
+    private TransferMotorFSM Belt;
+    public static Timing.Timer autoMoveTimer;
+ /*   public Logger logger;*/
+
+    public TransferFSM(NewIntakeTransferHWmap hardwareMap, Telemetry telemetry) {
+        Belt = new TransferMotorFSM(hardwareMap, telemetry);
+/*        this.logger = logger;*/
+        transferServoFSM = new GateFSM(hardwareMap, telemetry);
+        /*autoMoveTimer = new Timing.Timer(3, TimeUnit.SECONDS);*/
+    }
+
+    public void updateState(boolean Right_Bumper, boolean D_Pad_Left_Press) {
+        Belt.updateState();
+        transferServoFSM.updateState();
+        findTargetState(Right_Bumper, D_Pad_Left_Press);
+
+        switch (currentState) {
+
+            case START_TO_INTAKE:
+                Belt.Move();
+                if (Belt.INTAKING()) {
+                    currentState = State.INTAKING;
+                }
+                break;
+
+            case MOVING_DOWN:
+                transferServoFSM.MoveDown();
+                if (transferServoFSM.AT_DOWN()) {
+                    currentState = State.AT_DOWN;
+                }
+                break;
+
+            case MOVING_UP:
+                transferServoFSM.MoveUp();
+                if (transferServoFSM.AT_UP()) {
+                    currentState = State.AT_UP;
+                }
+                break;
+
+            case STOPPING:
+                Belt.Stop();
+                if (Belt.STOPPED()) {
+                    currentState = State.STOPPED;
+                }
+                break;
+        }
+    }
+
+    public void findTargetState(boolean Right_Bumper, boolean D_Pad_Left_Press) {
+
+        if (D_Pad_Left_Press && Belt.INTAKING()) {
+            currentState = State.STOPPING;
+        }
+        if (D_Pad_Left_Press && Belt.STOPPED()) {
+            currentState = State.START_TO_MOVE;
+        }
+        if (Right_Bumper && transferServoFSM.AT_UP()) {
+            currentState = State.MOVING_DOWN;
+
+        }
+        if (Right_Bumper && transferServoFSM.AT_DOWN()) {
+            currentState = State.MOVING_UP;
+        }
+
+/*        if (autoMoveTimer.done() && transferServoFSM.AT_UP()) {
+            autoMoveTimer.pause();
+            currentState = State.MOVING_DOWN;
+        }*/
+    }
+
+/*    public void log() {
+        logger.log("Transfer Current State ", currentState, Logger.LogLevels.DEBUG);
+        transferServoFSM.log();
+        logger.log("Auto Transfer Move Timer", autoMoveTimer.elapsedTime(), Logger.LogLevels.DEBUG);
+    }*/
+}
+
+/*
+package org.firstinspires.ftc.teamcode.intaketransfer;
+
+import org.firstinspires.ftc.robotcore.external.Telemetry;
+import org.firstinspires.ftc.teamcode.intaketransfer.BeltFSM;
+import org.firstinspires.ftc.teamcode.intaketransfer.TransferServoFSM;
+
+public class TransferFSM {
+
+
+    public enum State {
+        MOVING_DOWN,
+        MOVING_UP,
+        START_TO_MOVE,
+        STOPPING,
+        AT_DOWN,
+        AT_UP,
+        MOVING,
+        STOPPED,
+    }
+
+    private State currentState = State.START_TO_MOVE;
+    private BeltFSM Belt;
+    private Telemetry telemetry;
+    private TransferServoFSM transferServoFSM;
+
+
+    public TransferFSM(Intaketransferhwmap hardwareMap, Telemetry telemetry) {
+        Belt = new BeltFSM(hardwareMap, telemetry);
+        this.telemetry = telemetry;
+        transferServoFSM = new TransferServoFSM(hardwareMap, telemetry);
+    }
+
+    public void updateState(boolean D_Pad_Right_Press, boolean Right_Bumper) {
+        Belt.updateState();
+        transferServoFSM.updateState();
+        findTargetState(D_Pad_Right_Press, Right_Bumper);
+
+        switch (currentState) {
+
+            case START_TO_MOVE:
+                Belt.Move();
+                if (Belt.MOVING()) {
+                    currentState = State.MOVING;
+                }
+                break;
+
+            case MOVING_DOWN:
+                transferServoFSM.MoveDown();
+                if (transferServoFSM.AT_DOWN()) {
+                    currentState = State.AT_DOWN;
+                }
+                break;
+
+            case MOVING_UP:
+                transferServoFSM.MoveUp();
+                if (transferServoFSM.AT_UP()) {
+                    currentState = State.AT_UP;
+                }
+                break;
+
+            case STOPPING:
+                Belt.Stop();
+                if (Belt.STOPPED()) {
+                    currentState = State.STOPPED;
+                }
+                break;
+        }
+        telemetry.addData("Transfer Current State ", currentState);
+    }
+
+    public void findTargetState(boolean D_Pad_Right_Press, boolean Right_Bumper) {
+        if (D_Pad_Right_Press && Belt.MOVING()) {
+            currentState = State.STOPPING;
+        }
+        if (D_Pad_Right_Press && Belt.STOPPED()) {
+            currentState = State.START_TO_MOVE;
+        }
+        if (Right_Bumper && transferServoFSM.AT_UP()) {
+            currentState = State.MOVING_DOWN;
+
+        }
+        if (Right_Bumper && transferServoFSM.AT_DOWN()) {
+            currentState = State.MOVING_UP;
+        }
+    }
+}*/
+
+
+========== C:\Users\sidpu\Documents\GitHub\BIOBUZZv0\TeamCode\src\main\java\org\firstinspires\ftc\teamcode\Transfer\TransferMotorFSM.java ==========
+
+package org.firstinspires.ftc.teamcode.Transfer;
+
+import com.acmerobotics.dashboard.config.Config;
+
+import org.firstinspires.ftc.robotcore.external.Telemetry;
+import org.firstinspires.ftc.teamcode.Core.MotorWrapper;
+import org.firstinspires.ftc.teamcode.Core.NewIntakeTransferHWmap;
+
+
+@Config
+public class TransferMotorFSM {
+
+    public enum State {
+        STOPPED,
+        INTAKING,
+        EJECTING
+    }
+
+    private Telemetry telemetry;
+    private MotorWrapper transferMotor;
+    public double currentVelocity;
+
+    public static double targetVelocity;
+
+    public static double power = 0.8;
+    public static double movePower = 1;
+    public static double stopPower = 0;
+
+    public State State;
+
+    public TransferMotorFSM(NewIntakeTransferHWmap hwMap, Telemetry telemetry) {
+        transferMotor = new MotorWrapper(hwMap.getTransferMotor(), false, 1, false);
+        this.telemetry = telemetry;
+        State = State.INTAKING;
+    }
+
+    public void updateState() {
+        updatePID();
+        transferMotor.readVelocity();
+
+        if (currentVelocity == 0) {
+            State = State.STOPPED;
+        }
+
+        if (currentVelocity < 0) {
+            State = State.EJECTING;
+        }
+
+        if (currentVelocity < 0) {
+            State = State.INTAKING;
+        }
+        telemetry.addData("Current State ", State);
+        telemetry.addData("Power ", power);
+        telemetry.addData("Velocity ", transferMotor.getVelocity());
+
+    }
+
+    public void updatePID() {
+        currentVelocity = transferMotor.getVelocity();
+        transferMotor.setRPM(targetVelocity);
+    }
+
+    public void Move() {
+        power = movePower;
+    }
+
+    public void Stop() {
+        power = stopPower;
+    }
+
+    public boolean INTAKING() {
+        return State == State.INTAKING;
+    }
+
+    public boolean EJECTING() {
+        return State == State.EJECTING;
+    }
+
+    public boolean STOPPED() {
+        return State == State.STOPPED;
+    }
+}

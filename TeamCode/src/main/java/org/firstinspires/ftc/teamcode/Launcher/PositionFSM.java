@@ -1,12 +1,11 @@
 package org.firstinspires.ftc.teamcode.Launcher;
 
 import com.acmerobotics.dashboard.config.Config;
-import com.arcrobotics.ftclib.util.InterpLUT;
-import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 import org.firstinspires.ftc.teamcode.Core.Logger;
+import org.firstinspires.ftc.teamcode.Core.Physics;
 import org.firstinspires.ftc.teamcode.Core.Pinpoint;
 import org.firstinspires.ftc.teamcode.Core.RobotSettings;
 
@@ -18,16 +17,22 @@ public class PositionFSM {
         OUT_OF_RANGE
     }
 
-    public static double TURRET_X = 0;
+    public static double TURRET_X = 34.0 / 25.4;;
     public static double TURRET_Y = 0;
     public static double TURRET_TRIM = 0;
+
     public static double OUT_OF_RANGE_TOLERANCE = 5;
     public static double CELL_SWITCH_MARGIN_IN = 2.0;
 
-    public static final double[] DISTANCES = {38.5, 42.0, 43.0, 46.0, 51.25, 55.0, 58.5};
-    public static final double[] RPMS = {1550, 1500, 1450, 1600, 1660, 1750, 1675};
-    public static final double[] HOOD_POSITIONS = {0.35, 0.36, 0.25, 0.50, 0.54, 0.67, 0.67};
-    public static final double[] PITCH_REDUCTION_FACTORS = {0.00170, 0.00170, 0.00170, 0.00095, 0.00090, 0.00130, 0.00100};
+    public static double GOAL_HEIGHT_IN = 1426.00983 / 25.4;
+
+    public static double ENTRY_ANGLE_DEG = 15.0;
+    public static double SIDE_ENTRY_ANGLE_DEG = -10.5;
+
+    public static double STRAIGHT_ZONE_HALF_WIDTH_IN = 12.0;
+    public static double SIDE_BLEND_END_IN = 46.0;
+
+    public static double MAX_AUTO_RPM = 4000;
 
     private final Pinpoint pinpoint;
     private final Logger logger;
@@ -36,99 +41,77 @@ public class PositionFSM {
     private RobotSettings.Cell cell;
     private RobotSettings.Cell lastFieldHalf;
 
-    private InterpLUT rpmMap;
-    private InterpLUT hoodMap;
-    private InterpLUT pitchReductionMap;
-
     private State state = State.IN_RANGE;
 
     private double goalX = 0;
     private double goalY = 0;
     private double distance = 0;
+
     private double robotBearing = 0;
     private double turretTarget = 0;
+
     private double targetRPM = 0;
-    private double hoodTarget = 0;
-    private double pitchReductionFactor = 0;
+    private double hoodTarget = 1.0;
 
-    private boolean usingBackEnd = true;
+    private double sideOffsetIn = 0;
+    private double approachAngleDeg = 0;
+
+    private double requestedEntryAngle = Double.NaN;
+    private double actualEntryAngle = Double.NaN;
+    private double launchAngle = Double.NaN;
+
     private boolean firstUpdate = true;
-
     private boolean trackingValid = false;
+    private boolean shotValid = false;
+    private boolean angleLimited = false;
 
     private String trackingStatus = "WAITING FOR START POSE";
+    private String physicsStatus = "WAITING FOR TRACKING";
+    private String entryMode = "STRAIGHT";
 
     public PositionFSM(Pinpoint pinpoint, RobotSettings settings, Logger logger) {
         this.pinpoint = pinpoint;
         this.logger = logger;
+
         alliance = settings.alliance;
         cell = alliance.startUpCell();
-
-        buildMaps();
-    }
-
-    public void buildMaps() {
-        if (DISTANCES.length < 2
-                || DISTANCES.length != RPMS.length
-                || DISTANCES.length != HOOD_POSITIONS.length
-                || DISTANCES.length != PITCH_REDUCTION_FACTORS.length) {
-
-            throw new IllegalArgumentException(
-                    "PositionFSM tables need at least 2 points and matching distance, RPM, hood, and pitch reduction arrays"
-            );
-        }
-
-        for (int i = 1; i < DISTANCES.length; i++) {
-            if (DISTANCES[i] <= DISTANCES[i - 1]) {
-                throw new IllegalArgumentException(
-                        "PositionFSM DISTANCES have to go up, check point " + i
-                );
-            }
-        }
-
-        rpmMap = new InterpLUT();
-        hoodMap = new InterpLUT();
-        pitchReductionMap = new InterpLUT();
-
-        for (int i = 0; i < DISTANCES.length; i++) {
-            rpmMap.add(DISTANCES[i], RPMS[i]);
-            hoodMap.add(DISTANCES[i], HOOD_POSITIONS[i]);
-            pitchReductionMap.add(DISTANCES[i], PITCH_REDUCTION_FACTORS[i]);
-        }
-
-        rpmMap.createLUT();
-        hoodMap.createLUT();
-        pitchReductionMap.createLUT();
     }
 
     public void updateState() {
+        updateState(Double.NaN);
+    }
+
+    public void updateState(double currentTurretAngle) {
+
         trackingValid = false;
+        shotValid = false;
+        targetRPM = 0;
 
         pinpoint.update();
 
         if (!pinpoint.positionSet()) {
             trackingStatus = "WAITING FOR START POSE";
+            physicsStatus = "NO TRACKING";
             return;
         }
+
         if (!pinpoint.isPoseValid()) {
             trackingStatus = "PINPOINT " + pinpoint.getStatus();
+            physicsStatus = "NO TRACKING";
             return;
         }
 
         double x = pinpoint.getX();
         double y = pinpoint.getY();
         double headingDeg = wrap180(pinpoint.getHeading());
-
         double heading = Math.toRadians(headingDeg);
 
-        double turretX = x
-                + TURRET_X * Math.cos(heading)
-                - TURRET_Y * Math.sin(heading);
+        double turretX = x + TURRET_X * Math.cos(heading) - TURRET_Y * Math.sin(heading);
+        double turretY = y + TURRET_X * Math.sin(heading) + TURRET_Y * Math.cos(heading);
 
-        double turretY = y
-                + TURRET_X * Math.sin(heading)
-                + TURRET_Y * Math.cos(heading);
+        // Automatic cell switching
         double margin = Math.max(0.0, CELL_SWITCH_MARGIN_IN);
+
         RobotSettings.Cell newHalf = lastFieldHalf;
 
         if (x < -margin) {
@@ -153,80 +136,113 @@ public class PositionFSM {
         distance = Math.hypot(dx, dy);
 
         double fieldBearing = Math.toDegrees(Math.atan2(dy, dx));
+
         robotBearing = wrap180(fieldBearing - headingDeg);
 
-        double t = robotBearing - 180 + TURRET_TRIM;
+        // Continuous turret tracking
+        double t = wrap180(robotBearing + TURRET_TRIM);
 
-        while (t > 0) {
-            t -= 360;
+        double reference = firstUpdate
+                ? (Double.isFinite(currentTurretAngle) ? currentTurretAngle : 0.0)
+                : turretTarget;
+
+        double newTarget = reference + wrap180(t - reference);
+
+        // Reverse immediately when the requested bearing crosses the limit
+        if (newTarget >= 182.0) {
+            newTarget -= 360.0;
+        } else if (newTarget <= -182.0) {
+            newTarget += 360.0;
         }
 
-        while (t <= -360) {
-            t += 360;
-        }
+        turretTarget = Math.max(TurretFSM.minTarget(), Math.min(TurretFSM.maxTarget(), newTarget));
 
-        double lo = TurretFSM.minTarget();
-        double hi = TurretFSM.maxTarget();
+        double aimingError = Math.abs(wrap180(t - turretTarget));
 
-        if (t >= lo && t <= hi) {
-            turretTarget = t;
-            state = State.IN_RANGE;
-            usingBackEnd = (hi - t) < (t - lo);
-        } else {
-            double toBack = Math.abs(wrap180(t - hi));
-            double toRight = Math.abs(wrap180(t - lo));
-
-            if (firstUpdate) {
-                usingBackEnd = toBack <= toRight;
-            }
-
-            turretTarget = usingBackEnd ? hi : lo;
-
-            double miss = usingBackEnd ? toBack : toRight;
-
-            state = miss > OUT_OF_RANGE_TOLERANCE
-                    ? State.OUT_OF_RANGE
-                    : State.IN_RANGE;
-        }
+        state = aimingError > OUT_OF_RANGE_TOLERANCE
+                ? State.OUT_OF_RANGE : State.IN_RANGE;
 
         firstUpdate = false;
-
-        double first = DISTANCES[0];
-        double last = DISTANCES[DISTANCES.length - 1];
-
-        double d = Range.clip(
-                distance,
-                first + 0.001,
-                last - 0.001
-        );
-
-        targetRPM = rpmMap.get(d);
-        hoodTarget = hoodMap.get(d);
-        pitchReductionFactor = pitchReductionMap.get(d);
-
         trackingValid = true;
 
-        trackingStatus = state == State.OUT_OF_RANGE
-                ? "OUT OF RANGE - TURN ROBOT"
-                : "TRACKING";
+        trackingStatus = state == State.OUT_OF_RANGE ? "OUT OF RANGE - TURN ROBOT" : "TRACKING";
+
+        updatePhysics(dx, dy);
+    }
+
+    private void updatePhysics(double dx, double dy) {
+
+        shotValid = false;
+        targetRPM = 0;
+        angleLimited = false;
+        actualEntryAngle = Double.NaN;
+        launchAngle = Double.NaN;
+
+        double faceDistanceIn = Math.min(distance, Math.max(0.001, Math.abs(dx)));
+
+        sideOffsetIn = Math.abs(dy);
+        approachAngleDeg = Math.toDegrees(Math.atan2(sideOffsetIn, faceDistanceIn));
+
+        double startSideIn = Math.max(0.0, STRAIGHT_ZONE_HALF_WIDTH_IN);
+        double endSideIn = Math.max(startSideIn + 0.001, SIDE_BLEND_END_IN);
+
+        double blend = smoothStep((sideOffsetIn - startSideIn) / (endSideIn - startSideIn));
+
+        requestedEntryAngle = ENTRY_ANGLE_DEG + (SIDE_ENTRY_ANGLE_DEG - ENTRY_ANGLE_DEG) * blend;
+
+        entryMode = sideOffsetIn <= startSideIn ? "STRAIGHT" : sideOffsetIn >= endSideIn ? "SIDE" : "BLEND";
+
+        Physics.Shot shot = Physics.solveForLauncher(distance, faceDistanceIn, GOAL_HEIGHT_IN, requestedEntryAngle);
+
+        if (!shot.valid) {
+            physicsStatus = "NO VALID TRAJECTORY";
+            return;
+        }
+
+        angleLimited = shot.angleLimited;
+        launchAngle = shot.angleDeg;
+        actualEntryAngle = shot.entryAngleDeg;
+
+        double rpm = Physics.estimatedFlywheelRpm(shot.ballSpeedInPerSec);
+
+        if (!Double.isFinite(rpm) || rpm <= 0 || rpm > MAX_AUTO_RPM) {
+            physicsStatus = "RPM OUT OF RANGE";
+            return;
+        }
+
+        if (!Double.isFinite(shot.hoodServo) || shot.hoodServo < 0 || shot.hoodServo > 1) {
+            physicsStatus = "HOOD OUT OF RANGE";
+            return;
+        }
+
+        targetRPM = rpm;
+        hoodTarget = shot.hoodServo;
+
+        shotValid = true;
+
+        physicsStatus = angleLimited ? "ANGLE LIMITED" : "VALID";
+    }
+
+    private static double smoothStep(double value) {
+        double t = Math.max(0.0, Math.min(1.0, value));
+        return t * t * (3.0 - 2.0 * t);
     }
 
     private static double wrap180(double angle) {
         angle %= 360.0;
 
-        if (angle > 180) {
-            angle -= 360;
-        }
-
-        if (angle <= -180) {
-            angle += 360;
-        }
+        if (angle > 180) angle -= 360;
+        if (angle <= -180) angle += 360;
 
         return angle;
     }
 
     public boolean isTrackingValid() {
         return trackingValid;
+    }
+
+    public boolean isShotValid() {
+        return shotValid;
     }
 
     public String getTrackingStatus() {
@@ -246,7 +262,7 @@ public class PositionFSM {
     }
 
     public boolean OUT_OF_RANGE() {
-        return !trackingValid || state == State.OUT_OF_RANGE;
+        return !trackingValid || !shotValid || state == State.OUT_OF_RANGE;
     }
 
     public double getDistance() {
@@ -266,28 +282,17 @@ public class PositionFSM {
     }
 
     public double getPitchReductionFactor() {
-        return pitchReductionFactor;
+        return 0.0;
     }
 
     public void log() {
         logger.log("<font color='yellow'>----------POSITION----------</font>", "", Logger.LogLevels.PRODUCTION);
-        logger.log("Position state", !trackingValid ? "<font color='red'>" + trackingStatus + "</font>" : state == State.OUT_OF_RANGE ? "<font color='orange'>OUT OF RANGE, turn the robot</font>" : "in range", Logger.LogLevels.PRODUCTION);
+        logger.log("Position state", trackingStatus, Logger.LogLevels.PRODUCTION);
         logger.log("Aiming at", alliance + " " + cell + " cell", Logger.LogLevels.PRODUCTION);
-
-        if (pinpoint.getJumpCount() > 0) {
-            logger.log("<b><font color='red'>PINPOINT JUMPED</font></b>", pinpoint.getJumpCount() + "x, last " + pinpoint.getLastJump() + (trackingValid ? ", tracking valid" : ", " + trackingStatus), Logger.LogLevels.PRODUCTION);
-        }
-
         logger.log("Goal distance", String.format("%.1f in", distance), Logger.LogLevels.PRODUCTION);
-        logger.log("<b><font color='purple'>Pinpoint X</font></b>", String.format("%.1f", pinpoint.getX()), Logger.LogLevels.DEBUG);
-        logger.log("<b><font color='purple'>Pinpoint Y</font></b>", String.format("%.1f", pinpoint.getY()), Logger.LogLevels.DEBUG);
-        logger.log("<b><font color='purple'>Pinpoint Heading</font></b>", String.format("%.1f", pinpoint.getHeading()), Logger.LogLevels.DEBUG);
-        logger.log("<b><font color='purple'>Pinpoint status</font></b>", pinpoint.getStatus(), Logger.LogLevels.DEBUG);
-        logger.log("<b><font color='purple'>Start pose sent</font></b>", pinpoint.getTimesSent() + "x", Logger.LogLevels.DEBUG);
-        logger.log("Goal x / y", String.format("%.1f / %.1f", goalX, goalY), Logger.LogLevels.DEBUG);
-        logger.log("Goal bearing (robot)", String.format("%.1f", robotBearing), Logger.LogLevels.DEBUG);
-        logger.log("Turret target from position", String.format("%.1f", turretTarget), Logger.LogLevels.DEBUG);
-        logger.log("Table RPM / hood / pitch reduction", String.format("%.0f / %.3f / %.5f", targetRPM, hoodTarget, pitchReductionFactor), Logger.LogLevels.DEBUG
-        );
+        logger.log("Pinpoint X", String.format("%.1f", pinpoint.getX()), Logger.LogLevels.DEBUG);
+        logger.log("Pinpoint Y", String.format("%.1f", pinpoint.getY()), Logger.LogLevels.DEBUG);
+        logger.log("Pinpoint Heading", String.format("%.1f", pinpoint.getHeading()), Logger.LogLevels.DEBUG);
+        logger.log("Pinpoint status", pinpoint.getStatus(), Logger.LogLevels.DEBUG);
     }
 }

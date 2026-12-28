@@ -1,11 +1,11 @@
 package org.firstinspires.ftc.teamcode.Transfer;
 
 import com.acmerobotics.dashboard.config.Config;
+import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 import org.firstinspires.ftc.teamcode.Core.MotorWrapper;
 import org.firstinspires.ftc.teamcode.Core.NewIntakeTransferHWmap;
-
 
 @Config
 public class TransferMotorFSM {
@@ -14,12 +14,14 @@ public class TransferMotorFSM {
         STOPPED,
         RAMPING_UP,
         INTAKING,
-        EJECTING
+        EJECTING,
+        BALL_HELD
     }
 
-    private Telemetry telemetry;
-    private MotorWrapper transferMotor;
-    public double currentVelocity = 700;
+    private final Telemetry telemetry;
+    private final MotorWrapper transferMotor;
+
+    public double currentVelocity = 0;
 
     public static double targetVelocity;
 
@@ -28,46 +30,142 @@ public class TransferMotorFSM {
     public static double stopPower = 0;
 
     public static double moveRPM = 700;
+
     public static double kS = 0, kV = 1.5, kA = 0;
     public static double p = 0.15, i = 0, d = 0;
 
+    public static double BALL_DETECT_TIME = 0.10;
+    public static double STARTUP_IGNORE_TIME = 0.20;
+
     public static State State;
+
+    private final ElapsedTime startupTimer = new ElapsedTime();
+    private final ElapsedTime detectionTimer = new ElapsedTime();
+
+    private boolean ballHeld = false;
+    private boolean detectingBall = false;
+    private boolean running = false;
+    private boolean gateOpen = false;
+
+    private double currentAmps = 0;
 
     public TransferMotorFSM(NewIntakeTransferHWmap hwMap, Telemetry telemetry) {
         transferMotor = new MotorWrapper(hwMap.getTransferMotor(), true, 1, false);
         this.telemetry = telemetry;
+
         targetVelocity = moveRPM;
         State = State.RAMPING_UP;
+
+        transferMotor.set(0);
     }
 
     public void updateState() {
-        transferMotor.readVelocity();
-        updatePID();
+        updateState(GateFSM.targetPosition == GateFSM.positionUp);
+    }
 
-        if (targetVelocity == 0 && Math.abs(currentVelocity) < 10) {
-            State = State.STOPPED;
-        } else if (targetVelocity > 0 && currentVelocity < 500) {
-            State = State.RAMPING_UP;
-        } else if (currentVelocity > 0) {
-            State = State.INTAKING;
-        } else if (currentVelocity < 0) {
-            State = State.EJECTING;
+    public void updateState(boolean gateOpen) {
+
+        this.gateOpen = gateOpen;
+
+        transferMotor.readVelocity();
+
+        currentVelocity = transferMotor.getRPM();
+        currentAmps = transferMotor.getCurrent();
+
+        if (gateOpen) {
+            ballHeld = false;
+            detectingBall = false;
         }
 
-        telemetry.addData("Current State ", State);
-        telemetry.addData("Velocity ", currentVelocity);
-        telemetry.addData("Current (amps)", transferMotor.getCurrent());
+        if (!Double.isFinite(currentAmps) || !Double.isFinite(targetVelocity)) {
+            transferMotor.set(0);
+            running = false;
+            detectingBall = false;
+            State = State.STOPPED;
+            log();
+            return;
+        }
 
+        if (targetVelocity == 0) {
+            transferMotor.set(0);
+            running = false;
+            detectingBall = false;
+            State = State.STOPPED;
+            log();
+            return;
+        }
+
+        if (targetVelocity < 0) {
+            ballHeld = false;
+            detectingBall = false;
+        }
+
+        if (ballHeld && !gateOpen) {
+            transferMotor.set(0);
+            running = false;
+            State = State.BALL_HELD;
+            log();
+            return;
+        }
+
+        if (!running) {
+            startupTimer.reset();
+            detectingBall = false;
+            running = true;
+        }
+
+        if (!gateOpen && targetVelocity > 0 && startupTimer.seconds() >= STARTUP_IGNORE_TIME) {
+
+            if (currentAmps >= TransferFSM.currentLimit) {
+
+                if (!detectingBall) {
+                    detectionTimer.reset();
+                    detectingBall = true;
+                }
+
+                if (detectionTimer.seconds() >= BALL_DETECT_TIME) {
+                    ballHeld = true;
+                    detectingBall = false;
+                    running = false;
+
+                    transferMotor.set(0);
+
+                    State = State.BALL_HELD;
+                    log();
+                    return;
+                }
+
+            } else {
+                detectingBall = false;
+            }
+
+        } else {
+            detectingBall = false;
+        }
+
+        updatePID();
+
+        if (targetVelocity < 0) {
+            State = State.EJECTING;
+        } else if (startupTimer.seconds() < STARTUP_IGNORE_TIME) {
+            State = State.RAMPING_UP;
+        } else {
+            State = State.INTAKING;
+        }
+
+        log();
     }
 
     public void updatePID() {
-        transferMotor.setVelocityConstants(p, i, d, kS, kV, kA);
-        currentVelocity = transferMotor.getVelocity();
-        if (targetVelocity == 0) {
+
+        if (targetVelocity == 0 || !Double.isFinite(targetVelocity)
+                || !Double.isFinite(currentAmps) || (ballHeld && !gateOpen)) {
             transferMotor.set(0);
-        } else {
-            transferMotor.setRPM(targetVelocity);
+            return;
         }
+
+        transferMotor.setVelocityConstants(p, i, d, kS, kV, kA);
+        transferMotor.setRPM(targetVelocity);
     }
 
     public void move() {
@@ -78,13 +176,19 @@ public class TransferMotorFSM {
     public void stop() {
         power = stopPower;
         targetVelocity = 0;
+        running = false;
+        detectingBall = false;
         transferMotor.set(0);
+        State = State.STOPPED;
     }
 
     public double getCurrent() {
-        return transferMotor.getCurrent();
+        return currentAmps;
     }
 
+    public boolean BALL_HELD() {
+        return ballHeld;
+    }
 
     public boolean RAMPING_UP() {
         return State == State.RAMPING_UP;
@@ -99,6 +203,13 @@ public class TransferMotorFSM {
     }
 
     public boolean STOPPED() {
-        return State == State.STOPPED;
+        return State == State.STOPPED || State == State.BALL_HELD;
+    }
+
+    private void log() {
+        telemetry.addData("Transfer state", State);
+        telemetry.addData("Transfer RPM", "%.0f", currentVelocity);
+        telemetry.addData("Transfer current", "%.2f A", currentAmps);
+        telemetry.addData("Ball held", ballHeld);
     }
 }
