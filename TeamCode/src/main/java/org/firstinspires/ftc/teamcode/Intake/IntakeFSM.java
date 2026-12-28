@@ -84,13 +84,23 @@ public class IntakeFSM {
             currentState = State.RAMPING_UP_TO_INTAKE;
         }
     }
+
     public void forceStop() {
         Roller.stop();
         currentState = State.STOPPING;
     }
 
+    public void intake() {
+        Roller.intake();
+        currentState = State.RAMPING_UP_TO_INTAKE;
+    }
+
     public boolean isStopped() {
         return currentState == State.STOPPED
                 || currentState == State.STOPPING;
+    }
+
+    public boolean isIntaking() {
+        return currentState == State.RAMPING_UP_TO_INTAKE || currentState == State.READY_TO_INTAKE;
     }
 }

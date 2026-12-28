@@ -176,17 +176,16 @@ public class MainTeleOp extends LinearOpMode {
                 }
 
                 if (l2 && !lastL2) {
-                    intakeFSM.forceStop();
-                    beltEnabled = false;
-                }
-
- /*               if (secondDpadDown && !secondLastDpadDown) {
-                    if (secondTriangle) {
+                    if (intakeFSM.isIntaking() || beltEnabled) {
+                        intakeFSM.forceStop();
                         beltEnabled = false;
+                        GateFSM.targetPosition = GateFSM.positionUp;
                     } else {
+                        intakeFSM.intake();
                         beltEnabled = true;
+                        GateFSM.targetPosition = GateFSM.positionDown;
                     }
-                }*/
+                }
 
                 if (secondDpadDown) {
                     manualHood = Math.max(0.0, manualHood - 0.05);
