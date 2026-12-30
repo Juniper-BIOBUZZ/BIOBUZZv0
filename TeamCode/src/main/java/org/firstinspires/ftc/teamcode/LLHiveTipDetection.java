@@ -18,8 +18,8 @@ public class LLHiveTipDetection extends LinearOpMode {
     @Override
     public void runOpMode(){
         limelight3A = hardwareMap.get(Limelight3A.class, "limelight");
-
         limelightWrapper = new LimelightWrapper(limelight3A, telemetry);
+        limelightWrapper.setPipeline(0);
 
         telemetry = new MultipleTelemetry(telemetry, FtcDashboard.getInstance().getTelemetry());
         telemetry.addData("Status", "Initialized");
@@ -70,6 +70,7 @@ public class LLHiveTipDetection extends LinearOpMode {
             //alliance
             telemetry.addData("Blue Alliance?(cross)", blueMode);
             telemetry.addData("Red Alliance?(triangle)", redMode);
+            telemetry.addData("Current Pipeline:", limelightWrapper.getCurrentPipeline());
             telemetry.update();
         }
     }
