@@ -74,7 +74,7 @@ public class MotorWrapper {
     }
 
     public double getRPM() {
-        return (lastReadVelocity * 60.0) / TICK_PER_REVOLUTION;
+        return ((lastReadVelocity * 60.0) / TICK_PER_REVOLUTION) * ratio;
     }
 
     public void setVelocity(double targetVelocity) {
@@ -82,7 +82,7 @@ public class MotorWrapper {
     }
 
     public void setRPM(double targetRPM) {
-        double targetTicksPerSec = (targetRPM * TICK_PER_REVOLUTION) / 60.0;
+        double targetTicksPerSec = ((targetRPM / ratio) * TICK_PER_REVOLUTION) / 60.0;
         motorEx.setVelocity(targetTicksPerSec);
     }
 

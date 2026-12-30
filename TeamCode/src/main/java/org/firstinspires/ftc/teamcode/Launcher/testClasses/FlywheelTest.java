@@ -23,13 +23,14 @@ public class FlywheelTest extends LinearOpMode {
 
     public static double TARGET_RPM = 1575;
     public static boolean ENABLE_FLYWHEEL = false;
+    public static double gearRatio = 1.0 / 3.0;
 
     @Override
     public void runOpMode() throws InterruptedException {
 
         telemetry = new MultipleTelemetry(telemetry, FtcDashboard.getInstance().getTelemetry());
         HWMap hwMap = new HWMap(hardwareMap);
-        MotorWrapper flywheelMotor = new MotorWrapper(hwMap.getFlywheelMotor(), true, 1, false);
+        MotorWrapper flywheelMotor = new MotorWrapper(hwMap.getFlywheelMotor(), true, gearRatio, false);
 
         hwMap.getFlywheelMotor().stopMotor();
 

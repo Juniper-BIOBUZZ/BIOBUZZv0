@@ -17,4 +17,12 @@ public class ServoWrapper {
     public double getPosition() {
         return servo.getPosition();
     }
+
+    public void setDirection(Servo.Direction direction) {
+        servo.setDirection(direction);
+    }
+
+    public Servo.Direction getDirection() {
+        return servo.getDirection();
+    }
 }
