@@ -3,8 +3,6 @@ package org.firstinspires.ftc.teamcode.Core;
 import com.acmerobotics.dashboard.FtcDashboard;
 import com.acmerobotics.dashboard.config.Config;
 import com.acmerobotics.dashboard.telemetry.MultipleTelemetry;
-import com.pedropathing.api.Paths;
-import com.pedropathing.api.PoseFactory;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
@@ -27,15 +25,6 @@ public class MainAuto extends LinearOpMode {
 
     public static Pose2D endPose = null;
 
-    private final PoseFactory poseFactory = PoseFactory.degrees();
-
-    private final Pose start = poseFactory.of(62.7567, 9, 180);
-    private final Pose point1 = poseFactory.of(10, 9, 180);
-    private final Pose point2 = poseFactory.of(46.8954, 119.0218, 180);
-    private final Pose point2Control1 = poseFactory.of(62.2856, 15.3012, 0);
-    private final Pose point2Control2 = poseFactory.of(11.7927, 126.4993, 0);
-    private final Pose point3 = poseFactory.of(10.0303, 119.2365, 180);
-
     public NewIntakeTransferHWmap hWmap;
     public HWMap hwMap;
     public MechanumHardwareMap mechanumHardwareMap;
@@ -45,6 +34,7 @@ public class MainAuto extends LinearOpMode {
     public GateFSM gateFSM;
     Pinpoint pinpoint;
     RobotSettings robotSettings;
+    AutoPaths autoPaths;
     Logger logger;
     Follower follower;
 
@@ -52,7 +42,6 @@ public class MainAuto extends LinearOpMode {
     private Pose hive2Pose;
 
     public static double INTAKE_POWER = 1.0;
-    public static double TRANSFER_RPM = 700.0;
     public static double INITIAL_SHOT_DELAY = 3000.0;
     public static double GATE_UP_TIME = 125.0;
     public static double GATE_DOWN_TIME = 1000.0;
@@ -69,6 +58,7 @@ public class MainAuto extends LinearOpMode {
         telemetry = new MultipleTelemetry(telemetry, FtcDashboard.getInstance().getTelemetry());
         logger = new Logger(telemetry);
         robotSettings = RobotSettings.load();
+        autoPaths = new AutoPaths(robotSettings);
         mechanumHardwareMap = new MechanumHardwareMap(hardwareMap);
         hwMap = new HWMap(hardwareMap);
         hWmap = new NewIntakeTransferHWmap(hardwareMap);
@@ -79,7 +69,7 @@ public class MainAuto extends LinearOpMode {
         pinpoint = new Pinpoint(mechanumHardwareMap);
 
         follower = Constants.create(hardwareMap);
-        follower.setPose(start);
+        follower.setPose(autoPaths.getStartPose());
 
         transferFSM = new TransferFSM(hWmap, telemetry);
         intakeFSM = new IntakeFSM(hWmap, telemetry, transferFSM);
@@ -92,6 +82,7 @@ public class MainAuto extends LinearOpMode {
             updatePinpointAndLauncher();
 
             telemetry.addData("Alliance", robotSettings.alliance);
+            telemetry.addData("Selected Path", autoPaths.getSelectedPath());
             telemetry.addData("Hive 1", hive1Pose);
             telemetry.addData("Hive 2", hive2Pose);
             telemetry.addData("X", pinpoint.getX());
@@ -115,68 +106,100 @@ public class MainAuto extends LinearOpMode {
 
             boolean shoot = false;
 
-            switch (pathState) {
-                case 0:
-                    launcherFSM.setAutoHive(RobotSettings.AutoHive.HIVE_1);
-                    if (pollenCount >= SHOTS_PER_HIVE && !gateRaised) {
-                        pollenCount = 0;
-                        setPathState(1);
-                    } else {
-                        shoot = true;
-                    }
-                    break;
+            if (autoPaths.isFarPath()) {
 
-                case 1:
-                    launcherFSM.setAutoHive(RobotSettings.AutoHive.HIVE_2);
-                    Constants.foresightConfig.maxVelocityConstraint.set(10.0);
-                    if (!follower.isBusy()) {
-                        follower.follow(path1());
-                        setPathState(2);
-                    }
-                    break;
+                launcherFSM.setEnabled(false);
 
-                case 2:
-                    Constants.foresightConfig.maxVelocityConstraint.set(50.0);
-                    if (!follower.isBusy()) {
-                        follower.follow(path2());
-                        setPathState(3);
-                    }
-                    break;
+                switch (pathState) {
+                    case 0:
+                        if (!follower.isBusy()) {
+                            Path p1 = path1();
+                            if (p1 != null) {
+                                follower.follow(p1);
+                            }
+                            setPathState(1);
+                        }
+                        break;
 
-                case 3:
-                    if (!follower.isBusy()) {
-                        setPathState(4);
-                    }
-                    break;
+                    case 1:
 
-                case 4:
-                    launcherFSM.setAutoHive(RobotSettings.AutoHive.HIVE_1);
-                    if (pollenCount >= SHOTS_PER_HIVE && !gateRaised) {
-                        follower.follow(path3());
-                        setPathState(5);
-                    } else {
-                        shoot = !follower.isBusy();
-                    }
-                    break;
+                        break;
+                }
+            } else {
 
-                case 5:
+                launcherFSM.setEnabled(true);
 
-                    break;
+                switch (pathState) {
+
+                    case 0:
+                        launcherFSM.setAutoHive(RobotSettings.AutoHive.HIVE_1);
+                        if (/*pollenCount >= SHOTS_PER_HIVE && !gateRaised*/ true) {
+                            pollenCount = 0;
+                            setPathState(1);
+                        } else {
+                            shoot = true;
+                        }
+                        break;
+
+                    case 1:
+                        launcherFSM.setAutoHive(RobotSettings.AutoHive.HIVE_2);
+                        Constants.foresightConfig.maxVelocityConstraint.set(10.0);
+                        if (!follower.isBusy()) {
+                            Path p1 = path1();
+                            if (p1 != null) {
+                                follower.follow(p1);
+                            }
+                            setPathState(2);
+                        }
+                        break;
+
+                    case 2:
+                        Constants.foresightConfig.maxVelocityConstraint.set(50.0);
+                        if (!follower.isBusy()) {
+                            Path p2 = path2();
+                            if (p2 != null) {
+                                follower.follow(p2);
+                            }
+                            setPathState(3);
+                        }
+                        break;
+
+                    case 3:
+                        if (!follower.isBusy()) {
+                            setPathState(4);
+                        }
+                        break;
+
+                    case 4:
+                        launcherFSM.setAutoHive(RobotSettings.AutoHive.HIVE_1);
+                        if (/*pollenCount >= SHOTS_PER_HIVE && !gateRaised*/ true) {
+                            Path p3 = path3();
+                            if (p3 != null) {
+                                follower.follow(p3);
+                            }
+                            setPathState(5);
+                        } else {
+                            shoot = !follower.isBusy();
+                        }
+                        break;
+
+                    case 5:
+
+                        break;
+                }
             }
 
             update(shoot);
 
             telemetry.addData("Current Path", pathState);
-            telemetry.addData("Gate Raised", gateRaised);
-            telemetry.addData("Transfer Target RPM", TRANSFER_RPM);
             telemetry.addData("Auto Hive", launcherFSM.getAutoHive());
-            telemetry.addData("X", pinpoint.getX());
-            telemetry.addData("Y", pinpoint.getY());
             telemetry.addData("Elapsed Time", gateTimer.milliseconds());
-            telemetry.addData("Pollen Count", pollenCount);
-            telemetry.addData("Shots Per Hive", SHOTS_PER_HIVE);
-            telemetry.addData("Is ready to launch", launcherFSM.isReadyToLaunch());
             telemetry.update();
+        }
+
+        updatePinpointAndLauncher();
+        if (endPose != null) {
+            pinpoint.setPosition(endPose);
         }
     }
 
@@ -241,14 +264,14 @@ public class MainAuto extends LinearOpMode {
     }
 
     public Path path1() {
-        return Paths.line(start, point1).constant(point1);
+        return autoPaths.getPath1();
     }
 
     public Path path2() {
-        return Paths.curve(point1, point2Control1, point2Control2, point2).constant(point2);
+        return autoPaths.getPath2();
     }
 
     public Path path3() {
-        return Paths.line(point2, point3).constant(point3);
+        return autoPaths.getPath3();
     }
 }

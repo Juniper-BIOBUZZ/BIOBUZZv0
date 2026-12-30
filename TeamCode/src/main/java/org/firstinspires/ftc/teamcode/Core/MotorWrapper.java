@@ -17,14 +17,30 @@ public class MotorWrapper {
     private final double TICK_PER_REVOLUTION;
 
     public MotorWrapper(MotorEx motorEx, boolean velocityControl, double ratio, boolean inverse) {
-        this(motorEx, velocityControl, ratio, inverse, (motorEx != null && motorEx.getCPR() > 0) ? motorEx.getCPR() : 145.1);
+        this(motorEx, velocityControl, ratio, inverse, getDefaultCPR(motorEx));
+    }
+
+    private static double getDefaultCPR(MotorEx motorEx) {
+        if (motorEx != null && motorEx.getCPR() > 0) {
+            return motorEx.getCPR();
+        } else {
+            return 145.1;
+        }
     }
 
     public MotorWrapper(MotorEx motorEx, boolean velocityControl, double ratio, boolean inverse, double ticksPerRev) {
         this.motorEx = motorEx;
-        this.TICK_PER_REVOLUTION = ticksPerRev > 0 ? ticksPerRev : 145.1;
-        if (velocityControl && motorEx != null) {
-            motorEx.setRunMode(Motor.RunMode.VelocityControl);
+        if (ticksPerRev > 0) {
+            this.TICK_PER_REVOLUTION = ticksPerRev;
+        } else {
+            this.TICK_PER_REVOLUTION = 145.1;
+        }
+        if (motorEx != null) {
+            if (velocityControl) {
+                motorEx.setRunMode(Motor.RunMode.VelocityControl);
+            } else {
+                motorEx.setRunMode(Motor.RunMode.RawPower);
+            }
 
             if (inverse) {
                 motorEx.motor.setDirection(DcMotorSimple.Direction.REVERSE);
@@ -74,7 +90,13 @@ public class MotorWrapper {
     }
 
     public double getRPM() {
-        return (lastReadVelocity * 60.0) / TICK_PER_REVOLUTION;
+        double endRatio;
+        if (ratio != 0) {
+            endRatio = ratio;
+        } else {
+            endRatio = 1.0;
+        }
+        return ((lastReadVelocity * 60.0) / TICK_PER_REVOLUTION) / endRatio;
     }
 
     public void setVelocity(double targetVelocity) {
@@ -82,7 +104,13 @@ public class MotorWrapper {
     }
 
     public void setRPM(double targetRPM) {
-        double targetTicksPerSec = (targetRPM * TICK_PER_REVOLUTION) / 60.0;
+        double endRatio;
+        if (ratio != 0) {
+            endRatio = ratio;
+        } else {
+            endRatio = 1.0;
+        }
+        double targetTicksPerSec = ((targetRPM * endRatio) * TICK_PER_REVOLUTION) / 60.0;
         motorEx.setVelocity(targetTicksPerSec);
     }
 
@@ -118,12 +146,23 @@ public class MotorWrapper {
         return lastReadPosition * ratio;
     }
 
+    public double getRatio() {
+        return ratio;
+    }
+
+    public void setRatio(double ratio) {
+        this.ratio = ratio;
+    }
+
     public double getCurrent() {
         return motorEx.motorEx.getCurrent(CurrentUnit.AMPS);
     }
 
     public void resetEncoder() {
-        motorEx.stopAndResetEncoder();
+        if (motorEx != null) {
+            motorEx.stopAndResetEncoder();
+            motorEx.setRunMode(Motor.RunMode.RawPower);
+        }
     }
 
 }

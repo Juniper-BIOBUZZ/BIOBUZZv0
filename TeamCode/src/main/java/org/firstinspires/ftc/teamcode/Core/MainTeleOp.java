@@ -28,6 +28,7 @@ public class MainTeleOp extends LinearOpMode {
         Pose2D start;
         if (MainAuto.endPose != null) {
             start = MainAuto.endPose;
+            MainAuto.endPose = null;
         } else {
             start = RobotSettings.StartPos.forAlliance(settings.alliance).getPose2D();
         }
@@ -44,7 +45,12 @@ public class MainTeleOp extends LinearOpMode {
         TransferFSM transferFSM = new TransferFSM(intakeTransferMap, telemetry);
         IntakeFSM intakeFSM = new IntakeFSM(intakeTransferMap, telemetry, transferFSM);
 
-        double allianceForward = -90;
+        double allianceForward;
+        if (settings.alliance == RobotSettings.Alliance.RED) {
+            allianceForward = -90;
+        } else {
+            allianceForward = 90;
+        }
         final double[] fieldHeading = {start.getHeading(AngleUnit.DEGREES)};
         double headingOffset = 0;
 
@@ -229,10 +235,10 @@ public class MainTeleOp extends LinearOpMode {
 
 
                 if (secondCreate && !secondLastCreate) {
-                    relocalPos = RobotSettings.StartPos.RED_AUDIENCE_WALL;
+                    relocalPos = RobotSettings.StartPos.RED_AUDIENCE_WALL_UPPER;
 
                 } else if (secondOptions && !secondLastOptions) {
-                    relocalPos = RobotSettings.StartPos.BLUE_BACK_WALL;
+                    relocalPos = RobotSettings.StartPos.BLUE_BACK_WALL_UPPER;
                 }
 
                 if (relocalPos != null) {

@@ -58,6 +58,7 @@ public class TransferMotorFSM {
     public void updatePID() {
         currentVelocity = transferMotor.getVelocity();
         transferMotor.setRPM(targetVelocity);
+        transferMotor.set(1);
     }
 
     public void Move() {

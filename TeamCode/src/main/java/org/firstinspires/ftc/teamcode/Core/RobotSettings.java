@@ -49,10 +49,19 @@ public class RobotSettings {
         public Pose toPedroPose(Alliance alliance, Cell cell) {
             Pose2D base = alliance.getCell(cell);
 
-            double ftcX = base.getX(DistanceUnit.INCH)
-                    + (alliance == Alliance.RED ? -offsetX : offsetX);
-            double ftcY = base.getY(DistanceUnit.INCH)
-                    + (alliance == Alliance.RED ? offsetY : -offsetY);
+            double ftcX = base.getX(DistanceUnit.INCH);
+            if (alliance == Alliance.RED) {
+                ftcX += -offsetX;
+            } else {
+                ftcX += offsetX;
+            }
+
+            double ftcY = base.getY(DistanceUnit.INCH);
+            if (alliance == Alliance.RED) {
+                ftcY += offsetY;
+            } else {
+                ftcY += -offsetY;
+            }
 
             double fieldX = FIELD_CENTER + ftcX;
             double fieldY = FIELD_CENTER + ftcY;
@@ -78,9 +87,12 @@ public class RobotSettings {
         }
 
         public Pose2D getCell(Cell cell) {
-            double x = cell == Cell.AUDIENCE_SIDE
-                    ? -CELL_X
-                    : CELL_X;
+            double x;
+            if (cell == Cell.AUDIENCE_SIDE) {
+                x = -CELL_X;
+            } else {
+                x = CELL_X;
+            }
 
             return new Pose2D(
                     DistanceUnit.INCH,
@@ -108,14 +120,21 @@ public class RobotSettings {
         }
     }
 
+    public enum Location {
+        UPPER,
+        LOWER,
+    }
+
     public enum Cell {
         AUDIENCE_SIDE,
         FAR_SIDE;
 
         public Cell other() {
-            return this == AUDIENCE_SIDE
-                    ? FAR_SIDE
-                    : AUDIENCE_SIDE;
+            if (this == AUDIENCE_SIDE) {
+                return FAR_SIDE;
+            } else {
+                return AUDIENCE_SIDE;
+            }
         }
     }
 
@@ -131,27 +150,36 @@ public class RobotSettings {
 
         @Override
         public String toString() {
-            return this == HIVE_SIDE
-                    ? "HIVE SIDE"
-                    : "FLOWER SIDE";
+            if (this == HIVE_SIDE) {
+                return "HIVE SIDE";
+            } else {
+                return "FLOWER SIDE";
+            }
         }
     }
 
     public static Alliance SELECTED_ALLIANCE = Alliance.RED;
     public static StartSide START_SIDE = StartSide.HIVE_SIDE;
+    public static Location STARTING_LOCATION = Location.LOWER;
 
     public enum StartPos {
-        RED_AUDIENCE_WALL(Alliance.RED, StartSide.HIVE_SIDE),
-        RED_FAR_WALL(Alliance.RED, StartSide.FLOWER_SIDE),
-        BLUE_BACK_WALL(Alliance.BLUE, StartSide.HIVE_SIDE),
-        BLUE_FAR_WALL(Alliance.BLUE, StartSide.FLOWER_SIDE);
+        RED_AUDIENCE_WALL_UPPER(Alliance.RED, StartSide.HIVE_SIDE, Location.UPPER),
+        RED_AUDIENCE_WALL_LOWER(Alliance.RED, StartSide.HIVE_SIDE, Location.LOWER),
+        RED_FAR_WALL_UPPER(Alliance.RED, StartSide.FLOWER_SIDE, Location.UPPER),
+        RED_FAR_WALL_LOWER(Alliance.RED, StartSide.FLOWER_SIDE, Location.LOWER),
+        BLUE_BACK_WALL_UPPER(Alliance.BLUE, StartSide.HIVE_SIDE, Location.UPPER),
+        BLUE_BACK_WALL_LOWER(Alliance.BLUE, StartSide.HIVE_SIDE, Location.LOWER),
+        BLUE_FAR_WALL_UPPER(Alliance.BLUE, StartSide.FLOWER_SIDE, Location.UPPER),
+        BLUE_FAR_WALL_LOWER(Alliance.BLUE, StartSide.FLOWER_SIDE, Location.LOWER);
 
         private final Alliance alliance;
         private final StartSide startSide;
+        private final Location location;
 
-        StartPos(Alliance alliance, StartSide startSide) {
+        StartPos(Alliance alliance, StartSide startSide, Location location) {
             this.alliance = alliance;
             this.startSide = startSide;
+            this.location = location;
         }
 
         public Alliance getAlliance() {
@@ -162,22 +190,35 @@ public class RobotSettings {
             return startSide;
         }
 
-        public Pose2D getPose2D() {
-            double heading = alliance == Alliance.RED
-                    ? START_HEADING
-                    : AngleUnit.normalizeDegrees(START_HEADING + 180);
+        public Location getLocation() {
+            return location;
+        }
 
-            double y = startSide == StartSide.HIVE_SIDE
-                    ? START_Y
-                    : FLOWER_START_Y;
+        public Pose2D getPose2D() {
+            double heading;
+            if (alliance == Alliance.RED) {
+                heading = START_HEADING;
+            } else {
+                heading = AngleUnit.normalizeDegrees(START_HEADING + 180);
+            }
+
+            double y;
+            if (startSide == StartSide.HIVE_SIDE) {
+                y = START_Y;
+            } else {
+                y = FLOWER_START_Y;
+            }
 
             if (alliance == Alliance.BLUE) {
                 y = -y;
             }
 
-            double x = alliance == Alliance.RED
-                    ? -START_X
-                    : START_X;
+            double x;
+            if (alliance == Alliance.RED) {
+                x = -START_X;
+            } else {
+                x = START_X;
+            }
 
             if (startSide == StartSide.FLOWER_SIDE) {
                 x = -x;
@@ -195,30 +236,59 @@ public class RobotSettings {
 
         public static StartPos forAllianceAndSide(
                 Alliance alliance,
-                StartSide side
+                StartSide side,
+                Location location
         ) {
-            if (alliance == Alliance.RED) {
-                return side == StartSide.FLOWER_SIDE
-                        ? RED_FAR_WALL
-                        : RED_AUDIENCE_WALL;
+            Location loc;
+            if (location != null) {
+                loc = location;
+            } else {
+                loc = Location.LOWER;
             }
 
-            return side == StartSide.FLOWER_SIDE
-                    ? BLUE_FAR_WALL
-                    : BLUE_BACK_WALL;
+            if (alliance == Alliance.RED) {
+                if (side == StartSide.FLOWER_SIDE) {
+                    if (loc == Location.UPPER) {
+                        return RED_FAR_WALL_UPPER;
+                    } else {
+                        return RED_FAR_WALL_LOWER;
+                    }
+                } else {
+                    if (loc == Location.UPPER) {
+                        return RED_AUDIENCE_WALL_UPPER;
+                    } else {
+                        return RED_AUDIENCE_WALL_LOWER;
+                    }
+                }
+            } else {
+                if (side == StartSide.FLOWER_SIDE) {
+                    if (loc == Location.UPPER) {
+                        return BLUE_FAR_WALL_UPPER;
+                    } else {
+                        return BLUE_FAR_WALL_LOWER;
+                    }
+                } else {
+                    if (loc == Location.UPPER) {
+                        return BLUE_BACK_WALL_UPPER;
+                    } else {
+                        return BLUE_BACK_WALL_LOWER;
+                    }
+                }
+            }
         }
 
         public static StartPos forAlliance(Alliance alliance) {
-            return forAllianceAndSide(alliance, START_SIDE);
+            return forAllianceAndSide(alliance, START_SIDE, STARTING_LOCATION);
         }
 
         @Override
         public String toString() {
-            return alliance + " " + startSide;
+            return alliance + " " + startSide + " " + location;
         }
     }
 
     public Alliance alliance;
+    public Location location;
     public DistanceMethod distanceMethod;
     public StartPos startPosState;
 
@@ -226,10 +296,38 @@ public class RobotSettings {
 
     public RobotSettings() {
         alliance = SELECTED_ALLIANCE;
+        if (STARTING_LOCATION != null) {
+            location = STARTING_LOCATION;
+        } else {
+            location = Location.LOWER;
+        }
         distanceMethod = DistanceMethod.PINPOINT_ONLY;
         startPosState = StartPos.forAllianceAndSide(
                 alliance,
-                START_SIDE
+                START_SIDE,
+                location
+        );
+    }
+
+    public void setStartPosition(
+            Alliance newAlliance,
+            StartSide side,
+            Location newLocation
+    ) {
+        alliance = newAlliance;
+        if (newLocation != null) {
+            location = newLocation;
+        } else {
+            location = Location.LOWER;
+        }
+        SELECTED_ALLIANCE = newAlliance;
+        START_SIDE = side;
+        STARTING_LOCATION = location;
+
+        startPosState = StartPos.forAllianceAndSide(
+                newAlliance,
+                side,
+                location
         );
     }
 
@@ -237,14 +335,13 @@ public class RobotSettings {
             Alliance newAlliance,
             StartSide side
     ) {
-        alliance = newAlliance;
-        SELECTED_ALLIANCE = newAlliance;
-        START_SIDE = side;
-
-        startPosState = StartPos.forAllianceAndSide(
-                newAlliance,
-                side
-        );
+        Location defaultLoc;
+        if (location != null) {
+            defaultLoc = location;
+        } else {
+            defaultLoc = Location.LOWER;
+        }
+        setStartPosition(newAlliance, side, defaultLoc);
     }
 
     public boolean updateSelection(Gamepad gamepad) {
@@ -253,10 +350,25 @@ public class RobotSettings {
         }
 
         Alliance newAlliance = alliance;
+        Location newLocation;
+        if (location != null) {
+            newLocation = location;
+        } else {
+            newLocation = Location.LOWER;
+        }
 
-        StartSide newSide = startPosState != null
-                ? startPosState.getSide()
-                : START_SIDE;
+        StartSide newSide;
+        if (startPosState != null) {
+            newSide = startPosState.getSide();
+        } else {
+            newSide = START_SIDE;
+        }
+
+        if (gamepad.x) {
+            newLocation = Location.LOWER;
+        } else if (gamepad.y) {
+            newLocation = Location.UPPER;
+        }
 
         if (gamepad.b) {
             newAlliance = Alliance.RED;
@@ -272,12 +384,12 @@ public class RobotSettings {
 
         StartPos newPosition = StartPos.forAllianceAndSide(
                 newAlliance,
-                newSide
+                newSide,
+                newLocation
         );
 
-        if (alliance != newAlliance
-                || startPosState != newPosition) {
-            setStartPosition(newAlliance, newSide);
+        if (alliance != newAlliance || location != newLocation || startPosState != newPosition) {
+            setStartPosition(newAlliance, newSide, newLocation);
             save();
             return true;
         }
@@ -320,20 +432,35 @@ public class RobotSettings {
                 loaded.alliance = defaults.alliance;
             }
 
+            if (loaded.location == null) {
+                loaded.location = defaults.location;
+            }
+
             if (loaded.distanceMethod == null) {
                 loaded.distanceMethod = defaults.distanceMethod;
             }
 
             if (loaded.startPosState == null
-                    || loaded.startPosState.getAlliance() != loaded.alliance) {
+                    || loaded.startPosState.getAlliance() != loaded.alliance
+                    || loaded.startPosState.getLocation() != loaded.location) {
+                StartSide defaultSide;
+                if (loaded.startPosState != null) {
+                    defaultSide = loaded.startPosState.getSide();
+                } else {
+                    defaultSide = START_SIDE;
+                }
                 loaded.startPosState = StartPos.forAllianceAndSide(
                         loaded.alliance,
-                        START_SIDE
+                        defaultSide,
+                        loaded.location
                 );
             }
 
             SELECTED_ALLIANCE = loaded.alliance;
-            START_SIDE = loaded.startPosState.getSide();
+            if (loaded.startPosState != null) {
+                START_SIDE = loaded.startPosState.getSide();
+            }
+            STARTING_LOCATION = loaded.location;
 
             return loaded;
 

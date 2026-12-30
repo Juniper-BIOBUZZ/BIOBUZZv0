@@ -1,4 +1,4 @@
-package org.firstinspires.ftc.teamcode.Test;
+package org.firstinspires.ftc.teamcode.Intake.testClasses;
 
 import com.acmerobotics.dashboard.FtcDashboard;
 import com.acmerobotics.dashboard.config.Config;
@@ -13,6 +13,7 @@ import org.firstinspires.ftc.teamcode.Core.IntakeTransferHardwareMap;
 import org.firstinspires.ftc.teamcode.Core.Logger;
 import org.firstinspires.ftc.teamcode.Core.NewIntakeTransferHWmap;
 import org.firstinspires.ftc.teamcode.Intake.IntakeFSM;
+import org.firstinspires.ftc.teamcode.Transfer.GateFSM;
 import org.firstinspires.ftc.teamcode.Transfer.TransferFSM;
 
 @Config
@@ -40,6 +41,8 @@ public class IntakeTransferTest extends LinearOpMode {
 
         waitForStart();
         while (opModeIsActive()) {
+            telemetry.addData("Gate pos", GateFSM.targetPosition);
+
             telemetry.update();
   /*          logger.print();*/
           /*  intakeFSM.log();*/

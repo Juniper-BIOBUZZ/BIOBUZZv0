@@ -13,6 +13,8 @@ import org.firstinspires.ftc.teamcode.Core.MotorWrapper;
 @TeleOp(group = "Launcher", name = "Flywheel Test")
 public class FlywheelTest extends LinearOpMode {
 
+    public static double gearRatio = 2.0 / 3.0;
+
     public static double vP = 4;
     public static double vI = 5;
     public static double vD = 0;
@@ -29,7 +31,7 @@ public class FlywheelTest extends LinearOpMode {
 
         telemetry = new MultipleTelemetry(telemetry, FtcDashboard.getInstance().getTelemetry());
         HWMap hwMap = new HWMap(hardwareMap);
-        MotorWrapper flywheelMotor = new MotorWrapper(hwMap.getFlywheelMotor(), true, 1, false);
+        MotorWrapper flywheelMotor = new MotorWrapper(hwMap.getFlywheelMotor(), true, gearRatio, false);
 
         hwMap.getFlywheelMotor().stopMotor();
 
@@ -45,6 +47,7 @@ public class FlywheelTest extends LinearOpMode {
 
         try {
             while (opModeIsActive()) {
+                flywheelMotor.setRatio(gearRatio);
                 flywheelMotor.readVelocity();
                 flywheelMotor.setVelocityConstants(vP, vI, vD, kS, kV, kA);
 

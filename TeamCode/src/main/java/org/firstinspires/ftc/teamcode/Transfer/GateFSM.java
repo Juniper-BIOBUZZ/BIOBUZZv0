@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.Transfer;
 import com.acmerobotics.dashboard.config.Config;
 
 import com.arcrobotics.ftclib.util.Timing;
+import com.qualcomm.robotcore.hardware.Servo;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 import org.firstinspires.ftc.teamcode.Core.Logger;
@@ -29,11 +30,12 @@ public class GateFSM {
     static Timing.Timer transferPostitionTimer;
     public Logger logger;
 
-    public GateFSM( NewIntakeTransferHWmap intaketransferhwmap, Telemetry telemetry) {
+    public GateFSM(NewIntakeTransferHWmap intaketransferhwmap, Telemetry telemetry) {
         transferServo = new ServoWrapper(intaketransferhwmap.getTransferServo());
         transferPostitionTimer = new Timing.Timer(1, TimeUnit.SECONDS);
         this.logger = logger;
         this.telemetry = telemetry;
+        transferServo.setDirection(Servo.Direction.REVERSE);
         currentState = State.AT_DOWN;
         targetPosition = positionDown;
         transferServo.setPosition(positionDown);

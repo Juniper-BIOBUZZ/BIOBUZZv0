@@ -38,6 +38,11 @@ public class ConfigOpMode extends LinearOpMode {
             );
 
             telemetry.addData(
+                    "Location controls",
+                    "Y: UPPER | X: LOWER"
+            );
+
+            telemetry.addData(
                     "Selected alliance",
                     settings.alliance
             );
@@ -45,6 +50,11 @@ public class ConfigOpMode extends LinearOpMode {
             telemetry.addData(
                     "Selected side",
                     settings.startPosState.getSide()
+            );
+
+            telemetry.addData(
+                    "Selected location",
+                    settings.location
             );
 
             telemetry.addData(
