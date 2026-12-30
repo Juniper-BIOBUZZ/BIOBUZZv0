@@ -24,8 +24,8 @@ public class GateFSM {
     private Telemetry telemetry;
     private ServoWrapper transferServo;
     public State currentState;
-    public static double positionUp = 0.22;
-    public static double positionDown = 0.55;
+    public static double positionUp = 0.55;
+    public static double positionDown = 0.22;
     public static double targetPosition = positionDown;
     static Timing.Timer transferPostitionTimer;
     public Logger logger;

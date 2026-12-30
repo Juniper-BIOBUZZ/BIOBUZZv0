@@ -107,7 +107,7 @@ public class AutoPaths {
 
             case BLUE_CLOSE_LOWER:
             case BLUE_CLOSE_UPPER:
-                return poseFactory.of(75, 133, 0);
+                return poseFactory.of(78, 133, 0);
 
             case BLUE_FAR_LOWER:
             case BLUE_FAR_UPPER:
@@ -141,7 +141,7 @@ public class AutoPaths {
             }
             case BLUE_CLOSE_LOWER:
             case BLUE_CLOSE_UPPER: {
-                Pose point1 = poseFactory.of(133, 133, 0);
+                Pose point1 = poseFactory.of(130, 133.13, 0);
                 return Paths.line(start, point1).constant(point1);
             }
             case BLUE_FAR_LOWER: {
@@ -173,10 +173,10 @@ public class AutoPaths {
             }
             case BLUE_CLOSE_LOWER:
             case BLUE_CLOSE_UPPER: {
-                Pose point1 = poseFactory.of(133, 133, 0);
+                Pose point1 = poseFactory.of(130, 133.13, 0);
                 Pose point2 = poseFactory.of(82.62, 22, 0);
-                Pose point2Control1 = poseFactory.of(76.8182, 123.4657, 0);
-                Pose point2Control2 = poseFactory.of(130.5901, 4.7923, 0);
+                Pose point2Control1 = poseFactory.of(78.1962, 123.591, 0);
+                Pose point2Control2 = poseFactory.of(138.8583, 4.166, 0);
                 return Paths.curve(point1, point2Control1, point2Control2, point2).constant(point2);
             }
             case RED_FAR_LOWER:
