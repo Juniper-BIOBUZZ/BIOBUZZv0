@@ -18,8 +18,8 @@ import java.io.FileWriter;
 @Config
 public class RobotSettings {
 
-    public static double HIVE_Y = 12.75;
-    public static double CELL_X = 12.6;
+    public static double HIVE_Y = 12.76;
+    public static double CELL_X = 16.89;
 
     public static double START_X = 62.6;
     public static double START_Y = 24;

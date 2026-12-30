@@ -6,16 +6,18 @@ import com.acmerobotics.dashboard.telemetry.MultipleTelemetry;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
+import com.qualcomm.robotcore.util.ElapsedTime;
 
-import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
-import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 import org.firstinspires.ftc.teamcode.Core.HWMap;
 import org.firstinspires.ftc.teamcode.Core.Logger;
-import org.firstinspires.ftc.teamcode.Core.MotorWrapper;
+import org.firstinspires.ftc.teamcode.Transfer.TransferMotorFSM;
 import org.firstinspires.ftc.teamcode.Core.MechanumHardwareMap;
 import org.firstinspires.ftc.teamcode.Core.NewIntakeTransferHWmap;
 import org.firstinspires.ftc.teamcode.Core.Physics;
+import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 import org.firstinspires.ftc.teamcode.Core.Pinpoint;
 import org.firstinspires.ftc.teamcode.Core.RobotSettings;
 import org.firstinspires.ftc.teamcode.Launcher.FlywheelFSM;
@@ -23,36 +25,35 @@ import org.firstinspires.ftc.teamcode.Launcher.PositionFSM;
 import org.firstinspires.ftc.teamcode.Launcher.TurretFSM;
 import org.firstinspires.ftc.teamcode.Transfer.GateFSM;
 
+import java.io.BufferedWriter;
+import java.io.File;
+import java.io.FileWriter;
+import java.io.IOException;
+
 @Config
 @TeleOp(name = "PhysicsTest", group = "Launcher")
 public class PhysicsTest extends LinearOpMode {
-
     public static boolean ENABLE_FLYWHEEL = false;
     public static boolean ENABLE_INTAKE = false;
     public static boolean ENABLE_TRANSFER = false;
-    public static boolean USE_PHYSICS = false;
-    public static double ENTRY_ANGLE_DEG = 15.0;
-    public static double SIDE_ENTRY_ANGLE_DEG = -10.5;
-    public static double STRAIGHT_ZONE_HALF_WIDTH_IN = 12.0;
-    public static double SIDE_BLEND_END_IN = 24.0;
-    public static double RPM_TRIM_START_IN = 50.0;
-    public static double RPM_TRIM_FULL_IN = 60.0;
-    public static double FAR_RPM_SCALE = 0.96;
-
-    public static double MANUAL_RPM = 1550;
+    public static boolean USE_PHYSICS = true;
+    public static volatile boolean LOG_CSV = false;
+    public static double GATE_OPEN_DELAY_SEC = 0.50;
+    public static double ENTRY_ANGLE_DEG = -60.0;
+    public static double TURRET_ANGLE_DEG = 0.0;
+    public static double MANUAL_RPM = 6000;
     public static double MANUAL_HOOD = 0.0;
 
-    private static final double GOAL_HEIGHT_IN = 1426.00983 / 25.4;
-    private static final double MAX_RPM = 4000;
-    private static final double TRANSFER_RPM = 700;
-    private static final double GATE_OPEN_POS = 0.20;
+    private static Object reading(double value) {
+        return Double.isFinite(value) ? Double.valueOf(value) : "--";
+    }
 
     @Override
     public void runOpMode() throws InterruptedException {
+        LOG_CSV = false;
         ENABLE_FLYWHEEL = false;
         ENABLE_INTAKE = false;
         ENABLE_TRANSFER = false;
-        USE_PHYSICS = false;
 
         telemetry = new MultipleTelemetry(telemetry, FtcDashboard.getInstance().getTelemetry());
         telemetry.setMsTransmissionInterval(100);
@@ -63,160 +64,281 @@ public class PhysicsTest extends LinearOpMode {
         RobotSettings settings = RobotSettings.load();
         Pinpoint pinpoint = new Pinpoint(driveMap);
         pinpoint.setPosition(settings.startPosState.getPose2D());
-        PositionFSM positionFSM = new PositionFSM(pinpoint, settings, logger);
-        FlywheelFSM flywheel = new FlywheelFSM(hwMap, logger);
+        RobotSettings.Cell cell = settings.alliance.startUpCell();
+        double cpr = hwMap.getFlywheelMotor().getCPR();
+        java.util.Iterator<com.qualcomm.robotcore.hardware.VoltageSensor> sensors =
+                hardwareMap.voltageSensor.iterator();
+        FlywheelFSM flywheel = new FlywheelFSM(hwMap, logger, sensors.hasNext() ? sensors.next() : null);
         TurretFSM turret = new TurretFSM(hwMap, logger);
-        MotorWrapper transfer = new MotorWrapper(feedMap.getTransferMotor(), true, 1, false);
+        TransferMotorFSM transfer = new TransferMotorFSM(feedMap, telemetry);
+        transfer.stop();
 
-        feedMap.getIntakeMotor().motor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        DcMotorEx intake = feedMap.getIntakeMotor().motorEx;
+        double feedTicksPerSec = 700.0 * feedMap.getIntakeMotor().getCPR() / 60.0;
+        intake.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         feedMap.getIntakeMotor().motor.setDirection(DcMotorSimple.Direction.REVERSE);
         feedMap.getIntakeMotor().stopMotor();
         feedMap.getTransferMotor().stopMotor();
-        feedMap.getTransferServo().setPosition(GateFSM.positionDown);
-        flywheel.setTargetRPM(0);
+        GateFSM gate = new GateFSM(feedMap, telemetry);
 
+        TURRET_ANGLE_DEG = 0.0;
         waitForStart();
         if (isStopRequested()) {
             return;
         }
 
-        double lastManualHood = MANUAL_HOOD;
-        boolean lastUsePhysics = USE_PHYSICS;
+        PhysicsCsv csv = new PhysicsCsv();
+        ElapsedTime gateOpenTimer = new ElapsedTime();
+        boolean wasGateOpen = false;
+        boolean intakeStopped = false;
+        boolean restartPending = false;
+        boolean slowFeed = false;
+        boolean velocityMode = false;
 
         try {
             while (opModeIsActive()) {
-                positionFSM.updateState();
-                boolean trackingValid = positionFSM.isTrackingValid();
-                if (trackingValid) {
-                    turret.setTargetAngle(positionFSM.getTurretTarget());
-                }
-                turret.updateState(trackingValid);
-
-                double distanceIn = trackingValid
-                        ? positionFSM.getDistance() : Double.NaN;
-
-                Physics.Shot autoShot = null;
-                boolean autoHoodValid = false;
-                double rpm = USE_PHYSICS ? Double.NaN : MANUAL_RPM;
-                String entryStatus = USE_PHYSICS ? "NO TRACKING" : "MANUAL";
-                double sideOffsetIn = Double.NaN;
-                double approachAngleDeg = Double.NaN;
-                double rpmScale = 1.0;
-
-                if (USE_PHYSICS && trackingValid) {
-                    Pose2D goal = settings.alliance.getCell(positionFSM.getCell());
-                    double heading = Math.toRadians(pinpoint.getHeading());
-                    double shooterX = pinpoint.getX()
-                            + PositionFSM.TURRET_X * Math.cos(heading)
-                            - PositionFSM.TURRET_Y * Math.sin(heading);
-                    double faceDistanceIn = Math.abs(goal.getX(DistanceUnit.INCH) - shooterX);
-                    double sideDistanceIn = Math.abs(goal.getY(DistanceUnit.INCH)
-                            - (pinpoint.getY()
-                            + PositionFSM.TURRET_X * Math.sin(heading)
-                            + PositionFSM.TURRET_Y * Math.cos(heading)));
-                    sideOffsetIn = sideDistanceIn;
-                    approachAngleDeg = Math.toDegrees(
-                            Math.atan2(sideDistanceIn, faceDistanceIn));
-
-                    double startSideIn = Math.max(0.0, STRAIGHT_ZONE_HALF_WIDTH_IN);
-                    double endSideIn = Math.max(startSideIn + 0.001, SIDE_BLEND_END_IN);
-                    double blend = smoothStep((sideDistanceIn - startSideIn)
-                            / (endSideIn - startSideIn));
-                    double entryAngleDeg = ENTRY_ANGLE_DEG
-                            + (SIDE_ENTRY_ANGLE_DEG - ENTRY_ANGLE_DEG) * blend;
-                    String entryMode = sideDistanceIn <= startSideIn ? "STRAIGHT"
-                            : sideDistanceIn >= endSideIn ? "SIDE" : "BLEND";
-                    entryStatus = String.format("%s: %.1f deg", entryMode, entryAngleDeg);
-
-                    autoShot = Physics.solveForLauncher(
-                            distanceIn, faceDistanceIn, GOAL_HEIGHT_IN, entryAngleDeg);
-                    autoHoodValid = autoShot.valid && Double.isFinite(autoShot.hoodServo)
-                            && autoShot.hoodServo >= 0 && autoShot.hoodServo <= 1;
-                    if (!autoHoodValid) {
-                        entryStatus += " (NO AUTO HOOD)";
-                    }
-
-                    Physics.Shot shot = autoHoodValid ? autoShot : Physics.solveAtLaunchAngle(
-                            distanceIn, Physics.exitHeightForServo(MANUAL_HOOD), GOAL_HEIGHT_IN,
-                            Physics.launchAngleForServo(MANUAL_HOOD));
-                    double calculatedRpm = Physics.estimatedFlywheelRpm(shot.ballSpeedInPerSec);
-                    if (shot.valid && Double.isFinite(calculatedRpm)) {
-                        double trimStart = Math.max(0.0, RPM_TRIM_START_IN);
-                        double trimEnd = Math.max(trimStart + 0.001, RPM_TRIM_FULL_IN);
-                        double farScale = Math.max(0.0, Math.min(1.0, FAR_RPM_SCALE));
-                        rpmScale = 1.0 + (farScale - 1.0) * smoothStep(
-                                (distanceIn - trimStart) / (trimEnd - trimStart));
-                        calculatedRpm *= rpmScale;
-                        if (calculatedRpm > 0 && calculatedRpm <= MAX_RPM) {
-                            rpm = calculatedRpm;
-                        }
-                    }
+                double requestedAngle = TURRET_ANGLE_DEG;
+                if (Double.isFinite(requestedAngle)) turret.setTargetAngle(requestedAngle);
+                turret.updateState();
+                double turretDeg = turret.getCurrentAngle() - PositionFSM.TURRET_TRIM;
+                pinpoint.update();
+                double distanceIn = Double.NaN;
+                double x = Double.NaN, y = Double.NaN, heading = Double.NaN;
+                double goalX = Double.NaN, goalY = Double.NaN;
+                double offsetX = PositionFSM.TURRET_X, offsetY = PositionFSM.TURRET_Y;
+                if (pinpoint.positionSet() && pinpoint.isPoseValid()) {
+                    x = pinpoint.getX();
+                    y = pinpoint.getY();
+                    heading = pinpoint.getHeading();
+                    double margin = Math.max(0, PositionFSM.CELL_SWITCH_MARGIN_IN);
+                    if (x < -margin) cell = RobotSettings.Cell.AUDIENCE_SIDE;
+                    else if (x > margin) cell = RobotSettings.Cell.FAR_SIDE;
+                    Pose2D goal = settings.alliance.getCell(cell);
+                    goalX = goal.getX(DistanceUnit.INCH);
+                    goalY = goal.getY(DistanceUnit.INCH);
+                    distanceIn = Physics.distanceToGoal(x, y, heading, offsetX, offsetY, goalX, goalY);
                 }
 
-                double targetRpm = ENABLE_FLYWHEEL && Double.isFinite(rpm)
-                        && rpm > 0 && rpm <= MAX_RPM ? rpm : 0;
-                flywheel.setTargetRPM(targetRpm);
+                double hood = MANUAL_HOOD;
+                double rpm = MANUAL_RPM;
+                boolean automatic = USE_PHYSICS;
+                double entry = ENTRY_ANGLE_DEG;
+                long sampleNs = System.nanoTime();
+                Physics.Solution result = null;
+                if (automatic) {
+                    rpm = Double.NaN;
+                    hood = Double.NaN;
+                    if (Double.isFinite(distanceIn)) {
+                        result = Physics.solveUndershooterFromPose(x, y, heading, offsetX, offsetY,
+                                goalX, goalY, turretDeg, entry, cpr);
+                        rpm = result.rpm;
+                        hood = result.hood;
+                    }
+                }
+                flywheel.setTargetRPM(ENABLE_FLYWHEEL ? Physics.limitRPM(rpm) : 0);
+                boolean shooting = gamepad1.right_trigger > 0.5;
+                if (shooting) gate.MoveUp();
+                else gate.MoveDown();
+                gate.updateState();
+                boolean gateOpen = gate.AT_UP();
                 flywheel.updateState();
-                double actualRpm = flywheel.getCurrentRPM();
 
-                boolean manualHoodValid = Double.isFinite(MANUAL_HOOD)
-                        && MANUAL_HOOD >= 0 && MANUAL_HOOD <= 1;
-                if (USE_PHYSICS) {
-                    if (autoHoodValid) {
-                        hwMap.getPitchServo().setPosition(autoShot.hoodServo);
-                    }
-                } else if (manualHoodValid
-                        && (lastUsePhysics || Double.compare(MANUAL_HOOD, lastManualHood) != 0)) {
-                    hwMap.getPitchServo().setPosition(MANUAL_HOOD);
+                boolean pitchValid = Double.isFinite(hood) && hood >= 0 && hood <= 1;
+                if (pitchValid) {
+                    hwMap.getPitchServo().setPosition(hood);
                 }
-                lastManualHood = MANUAL_HOOD;
-                lastUsePhysics = USE_PHYSICS;
 
-                feedMap.getIntakeMotor().motor.setPower(ENABLE_INTAKE ? 1.0 : 0.0);
-                if (ENABLE_TRANSFER) {
-                    transfer.readVelocity();
-                    transfer.setRPM(TRANSFER_RPM);
+                if (gateOpen && !wasGateOpen) {
+                    gateOpenTimer.reset();
+                    restartPending = true;
+                }
+                wasGateOpen = gateOpen;
+                double gateDelay = GATE_OPEN_DELAY_SEC;
+                double gateElapsed = gateOpenTimer.seconds();
+                boolean gateReady = gateOpen && Double.isFinite(gateDelay)
+                        && gateDelay >= 0 && gateElapsed >= gateDelay;
+
+                if (gateReady && restartPending) {
+                    slowFeed = intakeStopped;
+                    intakeStopped = false;
+                    restartPending = false;
+                }
+                if (!gateOpen) {
+                    slowFeed = false;
+                    restartPending = false;
+                }
+                if (gamepad1.b) intakeStopped = true;
+
+                boolean feedAllowed = !gateOpen || gateReady;
+                boolean runIntake = ENABLE_INTAKE && !intakeStopped && feedAllowed;
+                boolean useVelocity = runIntake && slowFeed;
+                if (useVelocity != velocityMode) {
+                    intake.setPower(0);
+                    intake.setMode(useVelocity ? DcMotor.RunMode.RUN_USING_ENCODER
+                            : DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+                    velocityMode = useVelocity;
+                }
+                if (useVelocity) intake.setVelocity(feedTicksPerSec);
+                else intake.setPower(runIntake ? 1.0 : 0.0);
+
+                if (ENABLE_TRANSFER && feedAllowed) {
+                    transfer.move();
                 } else {
-                    feedMap.getTransferMotor().stopMotor();
+                    transfer.stop();
                 }
+                transfer.updateState(gateReady);
 
-                feedMap.getTransferServo().setPosition(
-                        gamepad1.right_trigger > 0.5 ? GATE_OPEN_POS : GateFSM.positionDown);
-
-                if (USE_PHYSICS && !trackingValid) {
-                    entryStatus = "NO TRACKING";
-                }
-
-                telemetry.addData("Dist (in)", distanceIn);
-                telemetry.addData("Hood Cmd", hwMap.getPitchServo().getPosition());
-                telemetry.addData("Target RPM", targetRpm);
-                telemetry.addData("Actual RPM", actualRpm);
-                telemetry.addData("Entry Mode / Target", entryStatus);
-                telemetry.addData("Side Offset (in)", sideOffsetIn);
-                telemetry.addData("Approach Angle (deg)", approachAngleDeg);
-                telemetry.addData("RPM Scale", rpmScale);
-                telemetry.addData("Flywheel Mode", flywheel.getControlMode());
-                telemetry.addData("Flywheel Power", flywheel.getMotorPower());
-                telemetry.addData("RPM Error", flywheel.getRPMError());
-                telemetry.addData("At Speed", flywheel.AT_SPEED());
-                telemetry.addData("Flywheel Fault", flywheel.getFault());
-                telemetry.update();
+                Physics.Shot shot = result == null ? null : result.shot;
+                String mode = !automatic ? "MANUAL" : result == null ? "NO VALID POSE"
+                        : shot == null ? "NO SOLUTION" : !Double.isFinite(rpm) ? "INVALID FLYWHEEL TARGET"
+                        : shot.angleLimited ? "HOOD LIMIT" : "TRACKING";
+                csv.update(sampleNs, automatic, mode, x, y, heading, offsetX, offsetY,
+                        goalX, goalY, distanceIn, entry, cpr, turretDeg, result);
+                logger.log("Physics CSV", csv.status, Logger.LogLevels.PRODUCTION);
+                logger.log("Shot mode", mode, Logger.LogLevels.PRODUCTION);
+                logger.log("Goal distance (in)", reading(distanceIn), Logger.LogLevels.PRODUCTION);
+                logger.log("Shot range (in)", reading(result == null ? Double.NaN : result.rangeIn),
+                        Logger.LogLevels.PRODUCTION);
+                telemetry.addData("Exit offset (in)", reading(Physics.exitOffsetForServo(hood)));
+                telemetry.addData("Hood command", reading(hood));
+                telemetry.addData("Pitch encoder (V)", hwMap.getPitchEncoder().getVoltage());
+                telemetry.addData("Pitch status", !pitchValid ? "HOLDING LAST COMMAND"
+                        : !automatic ? "MANUAL" : shot.angleLimited ? "HOOD LIMIT" : "TRACKING");
+                telemetry.addData("Launch requested (deg)", reading(shot == null ? Double.NaN : shot.requestedAngleDeg));
+                telemetry.addData("Launch commanded (deg)", reading(Physics.launchAngleForServo(hood)));
+                logger.log("Entry requested (deg)", reading(entry), Logger.LogLevels.PRODUCTION);
+                logger.log("Entry predicted (deg)", reading(shot == null ? Double.NaN : shot.entryAngleDeg),
+                        Logger.LogLevels.PRODUCTION);
+                telemetry.addData("Ball speed (in/s)", reading(shot == null ? Double.NaN : shot.ballSpeedInPerSec));
+                telemetry.addData("Target TPS", flywheel.getTargetRPM() * cpr * Physics.MOTOR_REVS_PER_FLYWHEEL_REV / 60.0);
+                telemetry.addData("Actual TPS", flywheel.getCurrentRPM() * cpr * Physics.MOTOR_REVS_PER_FLYWHEEL_REV / 60.0);
+                telemetry.addData("TPS fit", !automatic ? "MANUAL" : !Double.isFinite(cpr) || cpr <= 0
+                        ? "INVALID CPR" : shot == null ? "NO SOLUTION"
+                        : result.extrapolated ? "EXTRAPOLATED" : "IN RANGE");
+                logger.print();
                 idle();
             }
         } finally {
-            ENABLE_FLYWHEEL = false;
-            ENABLE_INTAKE = false;
-            ENABLE_TRANSFER = false;
-            flywheel.setTargetRPM(0);
-            hwMap.getFlywheelMotor().stopMotor();
-            hwMap.getTurretMotor().stopMotor();
-            feedMap.getIntakeMotor().stopMotor();
-            feedMap.getTransferMotor().stopMotor();
-            feedMap.getTransferServo().setPosition(GateFSM.positionDown);
+            LOG_CSV = false;
+            try {
+                stopMechanisms(flywheel, transfer, hwMap, feedMap, gate);
+            } finally {
+                csv.close();
+            }
         }
     }
-    private static double smoothStep(double value) {
-        double t = Math.max(0.0, Math.min(1.0, value));
-        return t * t * (3.0 - 2.0 * t);
+
+    private void stopMechanisms(FlywheelFSM flywheel, TransferMotorFSM transfer,
+                                HWMap hwMap, NewIntakeTransferHWmap feedMap, GateFSM gate) {
+        ENABLE_FLYWHEEL = false;
+        ENABLE_INTAKE = false;
+        ENABLE_TRANSFER = false;
+        transfer.stop();
+        flywheel.stop();
+        hwMap.getTurretMotor().stopMotor();
+        feedMap.getIntakeMotor().stopMotor();
+        feedMap.getTransferMotor().stopMotor();
+        gate.MoveDown();
+        gate.updateState();
+    }
+
+    private static final class PhysicsCsv {
+        private static final String HEADER =
+                "elapsed_ms,status,robot_x_in,robot_y_in,heading_deg,turret_offset_x_in,turret_offset_y_in,"
+                        + "goal_x_in,goal_y_in,distance_in,entry_requested_deg,pass_through_height_offset_in,"
+                        + "goal_height_in,gravity_in_s2,tps_a,tps_b,tps_c,rpm_multiplier,motor_cpr,motor_revs_per_flywheel_rev,max_rpm,"
+                        + "launch_at_servo_0_deg,launch_at_servo_1_deg,exit_at_servo_0_mm,exit_at_servo_1_mm,"
+                        + "turret_relative_deg,exit_offset_0_mm,exit_offset_1_mm,exit_offset_in,"
+                        + "range_in,exit_height_in,launch_requested_deg,launch_deg,hood_servo,"
+                        + "hood_limited,ball_speed_in_s,flight_time_s,entry_predicted_deg,target_motor_tps,flywheel_rpm";
+        private BufferedWriter writer;
+        private String status = "OFF";
+        private String path;
+        private final long session = System.currentTimeMillis();
+        private int sequence;
+        private long startNs, flushNs;
+        private final StringBuilder row = new StringBuilder(512);
+
+        void update(long now, boolean automatic, String mode, double x, double y, double heading,
+                    double offsetX, double offsetY, double goalX, double goalY, double distance,
+                    double entry, double cpr, double turretDeg, Physics.Solution result) {
+            if (!LOG_CSV || !automatic) {
+                close();
+                if (LOG_CSV && !automatic) status = "Waiting for USE_PHYSICS";
+                else if (!LOG_CSV && status.startsWith("Waiting")) status = "OFF";
+                return;
+            }
+            try {
+                if (writer == null) {
+                    File dir = new File("/sdcard/FIRST");
+                    if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot create " + dir);
+                    File file;
+                    do {
+                        String index = String.format(java.util.Locale.US, "%04d", ++sequence);
+                        file = new File(dir, "physics_" + session + "_" + index + ".csv");
+                    } while (!file.createNewFile());
+                    path = file.getAbsolutePath();
+                    writer = new BufferedWriter(new FileWriter(file), 32768);
+                    writer.write(HEADER);
+                    writer.newLine();
+                    startNs = flushNs = now;
+                    status = "Logging " + path;
+                }
+
+                Physics.Shot shot = result == null ? null : result.shot;
+                row.setLength(0);
+                row.append((now - startNs) / 1e6).append(',').append(mode);
+                numbers(x, y, heading, offsetX, offsetY, goalX, goalY, distance, entry,
+                        Physics.PASS_THROUGH_HEIGHT_OFFSET_IN,
+                        Physics.GOAL_HEIGHT_IN, Physics.GRAVITY,
+                        Physics.TPS_A, Physics.TPS_B, Physics.TPS_C, Physics.RPM_MULTIPLIER,
+                        cpr, Physics.MOTOR_REVS_PER_FLYWHEEL_REV,
+                        Physics.MAX_RPM, Physics.LAUNCH_AT_SERVO_ZERO_DEG,
+                        Physics.LAUNCH_AT_SERVO_ONE_DEG, Physics.EXIT_HEIGHT_AT_SERVO_ZERO_MM,
+                        Physics.EXIT_HEIGHT_AT_SERVO_ONE_MM);
+                numbers(turretDeg, Physics.EXIT_OFFSET_AT_SERVO_ZERO_MM, Physics.EXIT_OFFSET_AT_SERVO_ONE_MM,
+                        shot == null ? Double.NaN : Physics.exitOffsetForServo(result.hood));
+                boolean hasRange = result != null && Double.isFinite(result.rangeIn);
+                numbers(hasRange ? result.rangeIn : Double.NaN);
+                if (shot == null) {
+                    row.append(",,,,,,,,,,");
+                } else {
+                    numbers(Physics.exitHeightForServo(result.hood), shot.requestedAngleDeg,
+                            shot.angleDeg, result.hood);
+                    row.append(',').append(shot.angleLimited);
+                    numbers(shot.ballSpeedInPerSec, shot.flightTimeSec, shot.entryAngleDeg, result.targetTPS, result.rpm);
+                }
+                writer.write(row.toString());
+                writer.newLine();
+                if (now - flushNs >= 1_000_000_000L) {
+                    writer.flush();
+                    flushNs = now;
+                }
+            } catch (IOException | SecurityException e) {
+                LOG_CSV = false;
+                close();
+                status = "CSV error - " + e.getMessage();
+            }
+        }
+
+        private void numbers(double... values) {
+            for (double value : values) {
+                row.append(',');
+                if (Double.isFinite(value)) row.append(value);
+            }
+        }
+
+        void close() {
+            if (writer == null) return;
+            try {
+                writer.close();
+                status = "Saved " + path;
+            } catch (IOException | SecurityException e) {
+                LOG_CSV = false;
+                status = "CSV close error - " + e.getMessage();
+            } finally {
+                writer = null;
+            }
+        }
     }
 }

@@ -17,7 +17,7 @@ public class PositionFSM {
         OUT_OF_RANGE
     }
 
-    public static double TURRET_X = 34.0 / 25.4;;
+    public static double TURRET_X = -34.0 / 25.4;;
     public static double TURRET_Y = 0;
     public static double TURRET_TRIM = 0;
 

@@ -27,7 +27,7 @@ public class TransferFSM {
     private final GateFSM transferServoFSM;
     private final TransferMotorFSM Belt;
 
-    public static double currentLimit = 1.0;
+    public static double currentLimit = 0.8;
     public static Timing.Timer autoMoveTimer;
 
     private boolean beltEnabled = true;

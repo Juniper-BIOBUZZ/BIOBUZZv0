@@ -7,15 +7,16 @@ import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 import org.firstinspires.ftc.teamcode.Core.HWMap;
 import org.firstinspires.ftc.teamcode.Core.Logger;
-import org.firstinspires.ftc.teamcode.Core.MotorWrapper;
+import org.firstinspires.ftc.teamcode.Core.NewIntakeTransferHWmap;
 import org.firstinspires.ftc.teamcode.Launcher.FlywheelFSM;
-import org.firstinspires.ftc.teamcode.Launcher.PitchFSM;
+import org.firstinspires.ftc.teamcode.Transfer.TransferMotorFSM;
 import org.firstinspires.ftc.teamcode.Launcher.TurretFSM;
 import org.firstinspires.ftc.teamcode.Transfer.GateFSM;
 
@@ -26,6 +27,8 @@ import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
 
 @Config
 @TeleOp(group = "Launcher", name = "Interpolation Test")
@@ -45,23 +48,14 @@ public class IntegratedMechanismTuningTest extends LinearOpMode {
     public static double PITCH_MIN_POSITION = 0.0;
     public static double PITCH_MAX_POSITION = 1.0;
 
-    public static boolean ENABLE_PITCH_COMPENSATION = false;
-    public static double FLYWHEEL_ERROR_THRESHOLD = 40;
-    public static double PITCH_REDUCTION_FACTOR = 0.0005;
-    public static double PITCH_COMPENSATION_SIGN = 1.0;
-
     public static double FLYWHEEL_TARGET_RPM = 0;
-    public static double TRANSFER_TARGET_RPM = 0;
-    public static double TRANSFER_RPM_TOLERANCE = 100;
-    public static double GATE_TARGET_POSITION = 0.43;
-    public static double GATE_PULSE_UP_POSITION = 0.20;
+    public static double MAX_FLYWHEEL_RPM = 4000;
+    public static double GATE_OPEN_DELAY_SEC = 0.50;
     public static double GATE_PULSE_MS = 150;
 
-    public static double MAX_FLYWHEEL_RPM = 4000;
-    public static double MAX_TRANSFER_RPM = 312;
-    public static double GATE_MIN_POSITION = 0.16;
-    public static double GATE_MAX_POSITION = 0.43;
-
+    // Enter the measured distance in Dashboard. Points last for this OpMode run.
+    public static boolean SAVE_POINT = false;
+    public static boolean USE_INTERPOLATION = false;
     public static final double INTAKE_RATED_RPM = 1150;
 
     public static boolean LOG_CSV = false;
@@ -74,6 +68,30 @@ public class IntegratedMechanismTuningTest extends LinearOpMode {
     private double lastLogMs = 0;
     private double lastFlushMs = 0;
 
+    private static final class Point {
+        final double rpm, hood;
+
+        Point(double rpm, double hood) {
+            this.rpm = rpm;
+            this.hood = hood;
+        }
+    }
+
+    private final TreeMap<Double, Point> points = new TreeMap<>();
+
+    private Point interpolate(double distance) {
+        if (points.size() < 2 || !Double.isFinite(distance)) return null;
+        Map.Entry<Double, Point> a = points.floorEntry(distance);
+        Map.Entry<Double, Point> b = points.ceilingEntry(distance);
+        // Do not extrapolate beyond the measured distances.
+        if (a == null || b == null) return null;
+        if (a.getKey().equals(b.getKey())) return a.getValue();
+        double t = (distance - a.getKey()) / (b.getKey() - a.getKey());
+        Point start = a.getValue(), end = b.getValue();
+        return new Point(start.rpm + t * (end.rpm - start.rpm),
+                start.hood + t * (end.hood - start.hood));
+    }
+
     @Override
     public void runOpMode() throws InterruptedException {
 
@@ -85,6 +103,9 @@ public class IntegratedMechanismTuningTest extends LinearOpMode {
         ENABLE_TRANSFER = false;
         ENABLE_GATE = false;
         LOG_CSV = false;
+        SAVE_POINT = false;
+        USE_INTERPOLATION = false;
+        points.clear();
 
         telemetry = new MultipleTelemetry(
                 telemetry,
@@ -95,367 +116,198 @@ public class IntegratedMechanismTuningTest extends LinearOpMode {
         HWMap hwMap = new HWMap(hardwareMap);
 
         TurretFSM turret = new TurretFSM(hwMap, logger);
-        PitchFSM pitch = new PitchFSM(hwMap, logger);
         FlywheelFSM flywheel = new FlywheelFSM(hwMap, logger);
 
-        MotorWrapper intake = new MotorWrapper(
-                hwMap.getIntakeMotor(),
-                false,
-                1,
-                false
-        );
+        NewIntakeTransferHWmap feedMap = new NewIntakeTransferHWmap(hardwareMap);
+        TransferMotorFSM transfer = new TransferMotorFSM(feedMap, telemetry);
+        transfer.stop();
+        DcMotorEx intake = feedMap.getIntakeMotor().motorEx;
+        double intakeCPR = feedMap.getIntakeMotor().getCPR();
+        feedMap.getIntakeMotor().stopMotor();
+        intake.setDirection(DcMotorSimple.Direction.REVERSE);
+        intake.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        flywheel.stop();
 
-        hwMap.getIntakeMotor().motor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
-        hwMap.getIntakeMotor().motor.setDirection(DcMotorSimple.Direction.REVERSE);
-
-        MotorWrapper transfer = new MotorWrapper(
-                hwMap.getTransferMotor(),
-                true,
-                1,
-                false
-        );
-
-        hwMap.getIntakeMotor().stopMotor();
-        hwMap.getTransferMotor().stopMotor();
-        hwMap.getTransferServo().setPosition(GateFSM.positionDown);
-        flywheel.setTargetRPM(0);
-
-        while (opModeInInit()) {
-            telemetry.addLine("Park turret at its zero position BEFORE INIT.");
-            telemetry.addLine("Pitch uses Axon Servo mode: 0.0 = down, 1.0 = up.");
-            telemetry.addLine("Dashboard: set ARM=true, then enable each mechanism individually.");
-            telemetry.addLine("No Pinpoint targeting or drivetrain in this test.");
-            telemetry.update();
-            idle();
-        }
-
-        if (isStopRequested()) {
-            return;
-        }
-
-        pitch.setTargetPosition(0.0);
-        pitch.updateState();
-        hwMap.getPitchServo().setPosition(0.0);
-
-        ElapsedTime runtime = new ElapsedTime();
-        runtime.reset();
-
-        boolean lastR1 = false;
-        double gatePulseEndMs = -1;
+        // GateFSM commands down in its constructor. Set both endpoints first.
+        double previousUp = GateFSM.positionUp;
+        double previousDown = GateFSM.positionDown;
+        GateFSM.positionUp = 0.4;
+        GateFSM.positionDown = 0.0;
+        GateFSM gate = new GateFSM(feedMap, telemetry);
 
         try {
-            while (opModeIsActive()) {
-
-                boolean turretOn = ARM && ENABLE_TURRET;
-                boolean pitchOn = ARM && ENABLE_PITCH;
-                boolean flywheelOn = ARM && ENABLE_FLYWHEEL;
-                boolean intakeOn = ARM && ENABLE_INTAKE;
-                boolean transferOn = ARM && ENABLE_TRANSFER;
-                boolean gateEnabled = ARM && ENABLE_GATE;
-                boolean r1 = gamepad1.right_bumper;
-                if (gateEnabled && r1 && !lastR1) {
-                    gatePulseEndMs = runtime.milliseconds() + Math.max(0, GATE_PULSE_MS);
-                }
-                lastR1 = r1;
-                if (!gateEnabled) {
-                    gatePulseEndMs = -1;
-                }
-                boolean gatePulseActive = gateEnabled && runtime.milliseconds() < gatePulseEndMs;
-                boolean gateHeldUp = gateEnabled && gamepad1.right_trigger > 0.5;
-                boolean gateOn = gateHeldUp || gatePulseActive;
-
-                if (turretOn) {
-                    turret.setTargetAngle(
-                            safeClip(
-                                    TURRET_TARGET_DEG,
-                                    TurretFSM.minTarget(),
-                                    TurretFSM.maxTarget(),
-                                    TurretFSM.maxTarget()
-                            )
-                    );
-                }
-
-                turret.updateState(turretOn);
-
-                double flywheelTarget = flywheelOn
-                        ? safeClip(
-                        FLYWHEEL_TARGET_RPM,
-                        0,
-                        Math.max(0, Double.isFinite(MAX_FLYWHEEL_RPM) ? MAX_FLYWHEEL_RPM : 0),
-                        0
-                )
-                        : 0;
-
-                flywheel.setTargetRPM(flywheelTarget);
-                flywheel.updateState();
-
-                double flywheelActual = flywheel.getCurrentRPM();
-                double flywheelError = flywheelTarget - flywheelActual;
-
-                double basePitchTarget = pitchOn
-                        ? safeClip(
-                        PITCH_TARGET_POSITION,
-                        PITCH_MIN_POSITION,
-                        PITCH_MAX_POSITION,
-                        PITCH_MIN_POSITION
-                )
-                        : PITCH_MIN_POSITION;
-
-                double pitchCompensation = 0.0;
-
-                if (pitchOn
-                        && flywheelOn
-                        && ENABLE_PITCH_COMPENSATION
-                        && flywheelError > FLYWHEEL_ERROR_THRESHOLD) {
-                    pitchCompensation = flywheelError
-                            * PITCH_REDUCTION_FACTOR
-                            * PITCH_COMPENSATION_SIGN;
-                }
-
-                double pitchTarget = safeClip(
-                        basePitchTarget + pitchCompensation,
-                        PITCH_MIN_POSITION,
-                        PITCH_MAX_POSITION,
-                        PITCH_MIN_POSITION
-                );
-
-                if (pitchOn) {
-                    pitch.setTargetPosition(pitchTarget);
-                    pitch.updateState();
-                } else {
-                    hwMap.getPitchServo().setPosition(PITCH_MIN_POSITION);
-                }
-
-                double intakeTarget = intakeOn ? INTAKE_RATED_RPM : 0;
-
-                hwMap.getIntakeMotor().motor.setPower(intakeOn ? 1.0 : 0.0);
-                intake.readVelocity();
-
-                double transferLimit = Double.isFinite(MAX_TRANSFER_RPM)
-                        ? Math.abs(MAX_TRANSFER_RPM)
-                        : 0;
-
-                boolean flywheelReadyForTransfer =
-                        flywheelOn
-                                && flywheelTarget > 0
-                                && Double.isFinite(flywheelActual)
-                                && flywheelActual >= flywheelTarget - TRANSFER_RPM_TOLERANCE;
-
-                boolean shootingCommand = gateHeldUp || gatePulseActive;
-                boolean transferAllowed = flywheelReadyForTransfer || shootingCommand;
-
-                double transferTarget = transferOn && transferAllowed
-                        ? safeClip(
-                        TRANSFER_TARGET_RPM,
-                        -transferLimit,
-                        transferLimit,
-                        0
-                )
-                        : 0;
-
-                transfer.readVelocity();
-
-                if (transferTarget != 0) {
-                    transfer.setRPM(transferTarget);
-                } else {
-                    hwMap.getTransferMotor().stopMotor();
-                }
-                double gateCommand = gateHeldUp
-                        ? GateFSM.positionUp
-                        : gatePulseActive
-                          ? GATE_PULSE_UP_POSITION
-                          : GateFSM.positionDown;
-
-                hwMap.getTransferServo().setPosition(gateCommand);
-
-                double turretTarget = turret.getTargetAngle();
-                double turretActual = turret.getCurrentAngle();
-
-                double pitchActual = pitch.getCurrentPosition();
-
-                double intakeActual = intake.getRPM();
-                double transferActual = transfer.getRPM();
-                double timeMs = runtime.milliseconds();
-
-                double turretAmps = hwMap.getTurretMotor()
-                        .motorEx.getCurrent(CurrentUnit.AMPS);
-
-                double flywheelAmps = hwMap.getFlywheelMotor()
-                        .motorEx.getCurrent(CurrentUnit.AMPS);
-
-                double intakeAmps = intake.getCurrent();
-                double transferAmps = transfer.getCurrent();
-
-                telemetry.addData("MASTER ARM", ARM);
-
-                telemetry.addData(
-                        "Turret enabled / fault",
-                        turretOn + " / " + (
-                                turret.FAULTED()
-                                        ? turret.getFaultReason()
-                                        : "none"
-                        )
-                );
-
-                telemetry.addData(
-                        "Turret target / actual / error (deg)",
-                        "%.1f / %.1f / %.1f",
-                        turretTarget,
-                        turretActual,
-                        turretTarget - turretActual
-                );
-
-                telemetry.addData(
-                        "Pitch enabled / fault",
-                        pitchOn + " / " + (
-                                pitch.FAULTED()
-                                        ? pitch.getFaultReason()
-                                        : "none"
-                        )
-                );
-
-                telemetry.addData(
-                        "Pitch target / commanded position",
-                        "%.3f / %.3f",
-                        pitchTarget,
-                        pitchActual
-                );
-
-                telemetry.addData(
-                        "Pitch base / compensation / commanded",
-                        "%.3f / %.3f / %.3f",
-                        basePitchTarget,
-                        pitchCompensation,
-                        pitchTarget
-                );
-
-                telemetry.addData(
-                        "Pitch compensation enabled / threshold / factor / sign",
-                        "%s / %.0f / %.6f / %.1f",
-                        ENABLE_PITCH_COMPENSATION,
-                        FLYWHEEL_ERROR_THRESHOLD,
-                        PITCH_REDUCTION_FACTOR,
-                        PITCH_COMPENSATION_SIGN
-                );
-
-                telemetry.addData(
-                        "Pitch encoder angle",
-                        "%.1f",
-                        pitch.getEncoderAngle()
-                );
-
-                telemetry.addData("Flywheel enabled", flywheelOn);
-
-                telemetry.addData("Flywheel Target RPM", flywheelTarget);
-                telemetry.addData("Flywheel Current RPM", flywheelActual);
-                telemetry.addData("Flywheel Error RPM", flywheelError);
-
-                telemetry.addData("Intake enabled", intakeOn);
-
-                telemetry.addData(
-                        "Intake target / actual RPM",
-                        "%.0f / %.0f",
-                        intakeTarget,
-                        intakeActual
-                );
-
-                telemetry.addData("Transfer enabled", transferOn);
-
-                telemetry.addData(
-                        "Transfer target / actual RPM",
-                        "%.0f / %.0f",
-                        transferTarget,
-                        transferActual
-                );
-
-                telemetry.addData("Transfer flywheel ready", flywheelReadyForTransfer);
-                telemetry.addData(
-                        "Transfer status",
-                        !transferOn
-                                ? "DISABLED"
-                                : shootingCommand && !flywheelReadyForTransfer && transferTarget != 0
-                                  ? "RUNNING - SHOOTING OVERRIDE"
-                                  : !transferAllowed
-                                    ? "PAUSED - FLYWHEEL BELOW TARGET"
-                                    : transferTarget == 0
-                                      ? "STOPPED - ZERO TARGET"
-                                      : "RUNNING"
-                );
-
-                telemetry.addData("Gate controls enabled", gateEnabled);
-                telemetry.addData("Gate R1 pulse active", gatePulseActive);
-                telemetry.addData("Gate R1 pulse duration ms", GATE_PULSE_MS);
-                telemetry.addData(
-                        "Gate enabled / commanded",
-                        "%s / %.3f",
-                        gateOn,
-                        gateCommand
-                );
-
-                telemetry.addData(
-                        "Motor current (turret/flywheel/intake/transfer) A",
-                        "%.2f / %.2f / %.2f / %.2f",
-                        turretAmps,
-                        flywheelAmps,
-                        intakeAmps,
-                        transferAmps
-                );
-
-                telemetry.addData(
-                        "Data collection distance / trial",
-                        "%.1f in / %d",
-                        DISTANCE_IN,
-                        TRIAL
-                );
-
-                telemetry.addData("CSV", csvStatus);
-
-                updateCsv(
-                        timeMs,
-                        turretOn,
-                        pitchOn,
-                        flywheelOn,
-                        intakeOn,
-                        transferOn,
-                        gateOn,
-                        turretTarget,
-                        turretActual,
-                        pitchTarget,
-                        pitchActual,
-                        flywheelTarget,
-                        flywheelActual,
-                        intakeTarget,
-                        intakeActual,
-                        transferTarget,
-                        transferActual,
-                        gateCommand,
-                        turretAmps,
-                        flywheelAmps,
-                        intakeAmps,
-                        transferAmps
-                );
-
+            while (opModeInInit()) {
+                telemetry.addLine("Use ARM and individual enables in Dashboard.");
+                telemetry.addLine("Hood 0 = highest, 1 = lowest. Enter distance in inches.");
+                telemetry.addLine("Right trigger holds gate up. B stops intake.");
                 telemetry.update();
                 idle();
             }
+            if (isStopRequested()) return;
+            ElapsedTime runtime = new ElapsedTime();
+            ElapsedTime gateTimer = new ElapsedTime();
+            boolean wasOpen = false, lastR1 = false, pending = false;
+            boolean intakeStopped = false, slowFeed = false, velocityMode = false;
+            double pulseEnd = -1;
+            String pointStatus = "No points recorded";
 
+            while (opModeIsActive()) {
+                double timeMs = runtime.milliseconds();
+                double distance = DISTANCE_IN;
+                boolean armed = ARM;
+                boolean automatic = USE_INTERPOLATION;
+                double min = safeClip(PITCH_MIN_POSITION, 0, 1, 0);
+                double max = safeClip(PITCH_MAX_POSITION, min, 1, min);
+                double rpmLimit = Double.isFinite(MAX_FLYWHEEL_RPM) ? Math.max(0, MAX_FLYWHEEL_RPM) : 0;
+                double manualRpm = FLYWHEEL_TARGET_RPM, manualHood = PITCH_TARGET_POSITION;
+                if (SAVE_POINT) {
+                    SAVE_POINT = false;
+                    if (!automatic && Double.isFinite(distance) && distance > 0
+                            && manualRpm > 0 && manualRpm <= rpmLimit
+                            && manualHood >= min && manualHood <= max) {
+                        points.put(distance, new Point(manualRpm, manualHood));
+                        pointStatus = "Saved " + distance + " in";
+                    } else {
+                        pointStatus = "Use manual mode with valid distance, RPM and hood";
+                    }
+                }
+                Point point = automatic ? interpolate(distance) : null;
+                boolean valid = !automatic || (point != null && point.rpm <= rpmLimit
+                        && point.hood >= min && point.hood <= max);
+                boolean turretOn = armed && ENABLE_TURRET;
+                boolean pitchOn = armed && ENABLE_PITCH && valid;
+                boolean flywheelOn = armed && ENABLE_FLYWHEEL && valid;
+                boolean intakeOn = armed && ENABLE_INTAKE;
+                boolean transferOn = armed && ENABLE_TRANSFER && valid;
+                boolean gateEnabled = armed && ENABLE_GATE && valid;
+                if (turretOn) {
+                    turret.setTargetAngle(safeClip(TURRET_TARGET_DEG, TurretFSM.minTarget(),
+                            TurretFSM.maxTarget(), TurretFSM.maxTarget()));
+                }
+                turret.updateState(turretOn);
+
+                double flywheelTarget = flywheelOn
+                        ? safeClip(automatic ? point.rpm : manualRpm, 0, rpmLimit, 0) : 0;
+                flywheel.setTargetRPM(flywheelTarget);
+                flywheel.updateState();
+                double flywheelActual = flywheel.getCurrentRPM();
+
+                // The hood setpoint depends only on the tuning point or manual input.
+                double pitchTarget = pitchOn
+                        ? safeClip(automatic ? point.hood : manualHood, min, max, min) : min;
+                hwMap.getPitchServo().setPosition(pitchTarget);
+                double pitchCommand = hwMap.getPitchServo().getPosition();
+
+                boolean r1 = gamepad1.right_bumper;
+                if (!gateEnabled) pulseEnd = -1;
+                else if (r1 && !lastR1 && Double.isFinite(GATE_PULSE_MS)) {
+                    pulseEnd = timeMs + Math.max(0, GATE_PULSE_MS);
+                }
+                lastR1 = r1;
+                boolean gateRequested = gateEnabled && (gamepad1.right_trigger > 0.5 || timeMs < pulseEnd);
+                if (gateRequested) gate.MoveUp();
+                else gate.MoveDown();
+                gate.updateState();
+                boolean gateOn = gate.AT_UP();
+                double gateCommand = GateFSM.targetPosition;
+                if (gateOn && !wasOpen) {
+                    gateTimer.reset();
+                    pending = true;
+                }
+                wasOpen = gateOn;
+                double delay = GATE_OPEN_DELAY_SEC;
+                boolean ready = gateOn && Double.isFinite(delay) && delay >= 0
+                        && gateTimer.seconds() >= delay;
+                if (!gateOn) {
+                    pending = false;
+                    slowFeed = false;
+                }
+                if (!armed) intakeStopped = false;
+                if (ready && pending) {
+                    slowFeed = intakeStopped;
+                    intakeStopped = false;
+                    pending = false;
+                }
+                if (armed && gamepad1.b) intakeStopped = true;
+
+                boolean feedAllowed = !gateOn || ready;
+                boolean runIntake = intakeOn && !intakeStopped && feedAllowed;
+                boolean useVelocity = runIntake && slowFeed;
+                if (velocityMode != useVelocity) {
+                    intake.setPower(0);
+                    intake.setMode(useVelocity ? DcMotor.RunMode.RUN_USING_ENCODER
+                            : DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+                    velocityMode = useVelocity;
+                }
+                double intakeTarget = runIntake ? (slowFeed ? 700.0 : INTAKE_RATED_RPM) : 0;
+                if (useVelocity) intake.setVelocity(intakeTarget * intakeCPR / 60.0);
+                else intake.setPower(runIntake ? 1.0 : 0.0);
+
+                // As in PhysicsTest, transfer runs during collection independently of wheel speed.
+                if (transferOn && feedAllowed) {
+                    transfer.move();
+                } else {
+                    transfer.stop();
+                }
+                transfer.updateState(ready);
+                double transferTarget = TransferMotorFSM.targetVelocity;
+
+                double turretTarget = turret.getTargetAngle();
+                double turretActual = turret.getCurrentAngle();
+                double intakeActual = intake.getVelocity() * 60.0 / intakeCPR;
+                double transferActual = transfer.currentVelocity;
+                double turretAmps = hwMap.getTurretMotor().motorEx.getCurrent(CurrentUnit.AMPS);
+                double flywheelAmps = hwMap.getFlywheelMotor().motorEx.getCurrent(CurrentUnit.AMPS);
+                double intakeAmps = intake.getCurrent(CurrentUnit.AMPS);
+                double transferAmps = transfer.getCurrent();
+
+                telemetry.addData("ARM", armed);
+                telemetry.addData("Mode", !automatic ? "MANUAL" : valid ? "INTERPOLATED"
+                        : "NO MATCH - check points, distance and limits");
+                telemetry.addData("Distance (in) / trial", "%.2f / %d", distance, TRIAL);
+                telemetry.addData("Points", points.size() + " / " + pointStatus);
+                telemetry.addData("Hood command", pitchCommand);
+                telemetry.addData("Flywheel target RPM", flywheelTarget);
+                telemetry.addData("Flywheel actual RPM", flywheelActual);
+                telemetry.addData("Flywheel error RPM", flywheelTarget - flywheelActual);
+                telemetry.addData("Flywheel power", flywheel.getMotorPower());
+                telemetry.addData("Flywheel fault", flywheel.getFault());
+                telemetry.addData("Turret target / actual", "%.1f / %.1f", turretTarget, turretActual);
+                telemetry.addData("Turret fault", turret.FAULTED() ? turret.getFaultReason() : "none");
+                telemetry.addData("Gate position", gateCommand);
+                telemetry.addData("Gate delay", gateOn && !ready);
+                telemetry.addData("Intake stopped manually", intakeStopped);
+                telemetry.addData("Intake target / actual RPM", "%.0f / %.0f", intakeTarget, intakeActual);
+                telemetry.addData("Transfer target RPM", transferTarget);
+                telemetry.addData("Current A (turret / wheel / intake / transfer)",
+                        "%.2f / %.2f / %.2f / %.2f", turretAmps, flywheelAmps, intakeAmps, transferAmps);
+                telemetry.addData("CSV", csvStatus);
+                updateCsv(timeMs, distance, turretOn, pitchOn, flywheelOn, intakeOn, transferOn, gateOn,
+                        turretTarget, turretActual, pitchTarget, pitchCommand, flywheelTarget, flywheelActual,
+                        intakeTarget, intakeActual, transferTarget, transferActual, gateCommand,
+                        turretAmps, flywheelAmps, intakeAmps, transferAmps);
+                telemetry.update();
+                idle();
+            }
         } finally {
-            flywheel.setTargetRPM(0);
-
-            hwMap.getFlywheelMotor().stopMotor();
-            hwMap.getIntakeMotor().stopMotor();
-            hwMap.getTransferMotor().stopMotor();
+            ARM = false;
+            gate.MoveDown();
+            gate.updateState();
+            GateFSM.positionUp = previousUp;
+            GateFSM.positionDown = previousDown;
+            GateFSM.targetPosition = previousDown;
+            transfer.stop();
+            flywheel.stop();
+            feedMap.getIntakeMotor().stopMotor();
+            feedMap.getTransferMotor().stopMotor();
             hwMap.getTurretMotor().stopMotor();
-
-            hwMap.getPitchServo().setPosition(PITCH_MIN_POSITION);
-            hwMap.getTransferServo().setPosition(GateFSM.positionDown);
-
+            hwMap.getPitchServo().setPosition(safeClip(PITCH_MIN_POSITION, 0, 1, 0));
             closeCsv();
         }
     }
 
     private void updateCsv(
-            double timeMs,
+            double timeMs, double distance,
             boolean turretOn,
             boolean pitchOn,
             boolean flywheelOn,
@@ -465,7 +317,7 @@ public class IntegratedMechanismTuningTest extends LinearOpMode {
             double turretTarget,
             double turretActual,
             double pitchTarget,
-            double pitchActual,
+            double pitchCommand,
             double flywheelTarget,
             double flywheelActual,
             double intakeTarget,
@@ -514,9 +366,9 @@ public class IntegratedMechanismTuningTest extends LinearOpMode {
 
                 csvWriter.write(
                         "time_ms,trial,distance_in,turret_on,turret_target_deg,turret_actual_deg,"
-                                + "pitch_on,pitch_target_position,pitch_actual_position,"
+                                + "pitch_on,pitch_target_position,pitch_command_position,"
                                 + "flywheel_on,flywheel_target_rpm,flywheel_actual_rpm,"
-                                + "intake_on,intake_target_ticks_s,intake_actual_ticks_s,"
+                                + "intake_on,intake_target_rpm,intake_actual_rpm,"
                                 + "transfer_on,transfer_target_rpm,transfer_actual_rpm,"
                                 + "gate_on,gate_commanded_position,"
                                 + "turret_amps,flywheel_amps,intake_amps,transfer_amps\n"
@@ -549,13 +401,13 @@ public class IntegratedMechanismTuningTest extends LinearOpMode {
                                     + "%b,%.3f,%.3f,%.3f,%.3f,%.3f%n",
                             timeMs,
                             TRIAL,
-                            DISTANCE_IN,
+                            distance,
                             turretOn,
                             turretTarget,
                             turretActual,
                             pitchOn,
                             pitchTarget,
-                            pitchActual,
+                            pitchCommand,
                             flywheelOn,
                             flywheelTarget,
                             flywheelActual,
