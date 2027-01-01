@@ -18,8 +18,8 @@ public class PositionFSM {
     public static double TURRET_TRIM = 0;
 
     public static final double[] DISTANCES = {38.5, 42.0, 43.0, 46.0, 51.25, 55.0, 58.5};
-    public static final double[] RPMS = {1550, 1500, 1450, 1600, 1660, 1750, 1675};
-    public static final double[] HOOD_POSITIONS = {0.35, 0.36, 0.25, 0.50, 0.54, 0.67, 0.67};
+    public static final double[] RPMS = {1275, 1225, 1175, 1325, 1385, 1475, 1400};
+    public static final double[] HOOD_POSITIONS = {.47, 0.49, 0.38, 0.63, 0.67, 0.8, 0.78};
     public static final double[] PITCH_REDUCTION_FACTORS = {0.00170, 0.00170, 0.00170, 0.00095, 0.00090, 0.00130, 0.00100};
 
     private final Pinpoint pinpoint;

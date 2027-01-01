@@ -13,7 +13,7 @@ import org.firstinspires.ftc.teamcode.Core.MotorWrapper;
 @TeleOp(group = "Launcher", name = "Flywheel Test")
 public class FlywheelTest extends LinearOpMode {
 
-    public static double gearRatio = 2.0 / 3.0;
+    public static double gearRatio = 3.0;
 
     public static double vP = 4;
     public static double vI = 5;

@@ -21,6 +21,7 @@ public class FlywheelFSM {
     public static double BUFFER = 0.9;
 
     public static double RPM_TOLERANCE = 20;
+    public static double gearRatio = 3.0;
 
     private final MotorEx motor;
     private final MotorWrapper flywheelMotor;
@@ -33,7 +34,7 @@ public class FlywheelFSM {
     public FlywheelFSM(HWMap hwMap, Logger logger) {
         this.logger = logger;
         motor = hwMap.getFlywheelMotor();
-        flywheelMotor = new MotorWrapper(motor, true, 1, false);
+        flywheelMotor = new MotorWrapper(motor, true, gearRatio, false);
         motor.setBuffer(BUFFER);
         motor.stopMotor();
     }
@@ -48,6 +49,7 @@ public class FlywheelFSM {
     }
 
     public void updateState() {
+        flywheelMotor.setRatio(gearRatio);
         flywheelMotor.readVelocity();
         currentRPM = flywheelMotor.getRPM();
 

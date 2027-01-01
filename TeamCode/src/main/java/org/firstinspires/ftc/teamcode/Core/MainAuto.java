@@ -43,7 +43,7 @@ public class MainAuto extends LinearOpMode {
 
     public static double INTAKE_POWER = 1.0;
     public static double INITIAL_SHOT_DELAY = 3000.0;
-    public static double GATE_UP_TIME = 125.0;
+    public static double GATE_UP_TIME = 130.0;
     public static double GATE_DOWN_TIME = 1000.0;
     public static int SHOTS_PER_HIVE = 4;
 
@@ -133,7 +133,7 @@ public class MainAuto extends LinearOpMode {
 
                     case 0:
                         launcherFSM.setAutoHive(RobotSettings.AutoHive.HIVE_1);
-                        if (/*pollenCount >= SHOTS_PER_HIVE && !gateRaised*/ true) {
+                        if (pollenCount >= SHOTS_PER_HIVE && !gateRaised) {
                             pollenCount = 0;
                             setPathState(1);
                         } else {
@@ -172,7 +172,7 @@ public class MainAuto extends LinearOpMode {
 
                     case 4:
                         launcherFSM.setAutoHive(RobotSettings.AutoHive.HIVE_1);
-                        if (/*pollenCount >= SHOTS_PER_HIVE && !gateRaised*/ true) {
+                        if (pollenCount >= SHOTS_PER_HIVE && !gateRaised) {
                             Path p3 = path3();
                             if (p3 != null) {
                                 follower.follow(p3);
@@ -194,6 +194,10 @@ public class MainAuto extends LinearOpMode {
             telemetry.addData("Current Path", pathState);
             telemetry.addData("Auto Hive", launcherFSM.getAutoHive());
             telemetry.addData("Elapsed Time", gateTimer.milliseconds());
+            telemetry.addData("Is flywheel ready?", launcherFSM.isFlywheelReady());
+            telemetry.addData("Flywheel speed", launcherFSM.flywheelFSM.getCurrentRPM());
+            telemetry.addData("Flywheel target", launcherFSM.flywheelFSM.getTargetRPM());
+            telemetry.addData("Pollen", pollenCount);
             telemetry.update();
         }
 
